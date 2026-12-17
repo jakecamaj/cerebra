@@ -1,0 +1,3 @@
+- Styles no longer use `!important`. Cerebra's look comes from more specific selectors, so themes and snippets can still override it.
+- Release files now have GitHub artifact attestations. Check one with `gh attestation verify main.js -R jakecamaj/cerebra`.
+- The README explains exactly what Cerebra reads from your vault, and that it never reads the text of your notes.

@@ -1,8 +1,9 @@
 /* Brain Graph */
+.workspace-leaf-content[data-type="brain-graph-view"] > .view-content.brain-graph-view,
 .brain-graph-view.view-content,
 .brain-graph-host {
   position: relative;
-  padding: 0 !important;
+  padding: 0;
   overflow: hidden;
   background: #000;
 }
@@ -51,14 +52,16 @@
 .brain-graph-btn.is-off { opacity: 0.45; }
 .brain-graph-btn svg { width: 16px; height: 16px; }
 
-.brain-graph-search {
+.brain-graph-host input.brain-graph-search.brain-graph-search,
+.brain-graph-host input.brain-graph-search.brain-graph-search:hover,
+.brain-graph-host input.brain-graph-search.brain-graph-search:focus {
   margin-left: auto;
   width: 190px;
   height: 30px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.18) !important;
-  background: rgba(20, 20, 20, 0.6) !important;
-  color: #eeeeee !important;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(20, 20, 20, 0.6);
+  color: #eeeeee;
   padding: 0 10px;
   backdrop-filter: blur(6px);
 }
@@ -138,13 +141,15 @@
 
 /* light themes ("Match my Obsidian theme" in a light theme) */
 .brain-graph-host.is-light .brain-graph-btn,
-.brain-graph-host.is-light .brain-graph-search,
+.brain-graph-host.is-light input.brain-graph-search.brain-graph-search,
+.brain-graph-host.is-light input.brain-graph-search.brain-graph-search:hover,
+.brain-graph-host.is-light input.brain-graph-search.brain-graph-search:focus,
 .brain-graph-host.is-light .brain-graph-legend,
 .brain-graph-host.is-light .brain-graph-tooltip,
 .brain-graph-host.is-light .brain-graph-toast {
-  background: rgba(255, 255, 255, 0.82) !important;
-  color: var(--text-normal, #222) !important;
-  border-color: var(--background-modifier-border, #ddd) !important;
+  background: rgba(255, 255, 255, 0.82);
+  color: var(--text-normal, #222);
+  border-color: var(--background-modifier-border, #ddd);
 }
 .brain-graph-host.is-light .brain-graph-tt-title { color: var(--text-normal, #222); }
 .brain-graph-host.is-light .brain-graph-tt-line,

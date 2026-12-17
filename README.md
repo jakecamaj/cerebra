@@ -88,7 +88,22 @@ Open **Settings → Community plugins → Browse**, search for **Cerebra**, inst
 
 ## Privacy and performance
 
-Cerebra reads only your vault's note names, dates and links, using Obsidian's own link index. It sends nothing over the network and changes none of your notes.
+Cerebra never reads the text of your notes. It sends nothing over the network and changes none of your files.
+
+To draw the graph, it needs the list of every note in your vault, so Obsidian's automatic review notes that it "enumerates all files in the vault". Here is exactly what it uses:
+
+- **The list of notes** (`vault.getMarkdownFiles`): each note's path, name, and created and modified dates. These place notes in the brain and on the spine.
+- **Links between notes** (`metadataCache.resolvedLinks`): Obsidian's own index of which notes link to which. These become the synapses.
+- **Frontmatter** (`metadataCache.getFileCache`): only to look for `brain: main` or `brain: heart`, which pin a note to the core or the heart.
+- **Vault and index events:** to redraw when you create, rename or delete a note.
+
+It does not open the text of any note, and it saves nothing except its own settings.
+
+Every release file has a GitHub artifact attestation. To check that a downloaded `main.js` was built from this repository, run:
+
+```bash
+gh attestation verify main.js -R jakecamaj/cerebra
+```
 
 It draws everything itself on a canvas, without WebGL or other libraries. On a typical laptop a vault of about 900 notes draws in under 10 ms per frame. If it feels slow on your device, lower **Detail** in settings.
 
