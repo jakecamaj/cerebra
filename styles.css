@@ -1,0 +1,170 @@
+/* Brain Graph */
+.brain-graph-view.view-content,
+.brain-graph-host {
+  position: relative;
+  padding: 0 !important;
+  overflow: hidden;
+  background: #000;
+}
+.brain-graph-host.is-light { background: var(--background-primary, #fff); }
+
+.brain-graph-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  cursor: grab;
+  touch-action: none;
+}
+.brain-graph-canvas.is-hovering { cursor: pointer; }
+.brain-graph-canvas.is-panning { cursor: grabbing; }
+
+.brain-graph-toolbar {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  pointer-events: none;
+  z-index: 2;
+}
+.brain-graph-toolbar > * { pointer-events: auto; }
+.brain-graph-btn.clickable-icon,
+.brain-graph-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(20, 20, 20, 0.6);
+  color: rgba(235, 235, 235, 0.85);
+  backdrop-filter: blur(6px);
+  box-shadow: none;
+  cursor: pointer;
+}
+.brain-graph-btn:hover { background: rgba(80, 80, 80, 0.6); color: #fff; }
+.brain-graph-btn.is-off { opacity: 0.45; }
+.brain-graph-btn svg { width: 16px; height: 16px; }
+
+.brain-graph-search {
+  margin-left: auto;
+  width: 190px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  background: rgba(20, 20, 20, 0.6) !important;
+  color: #eeeeee !important;
+  padding: 0 10px;
+  backdrop-filter: blur(6px);
+}
+.brain-graph-search::placeholder { color: rgba(200, 200, 200, 0.5); }
+
+.brain-graph-legend {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  max-width: min(320px, 60%);
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(12, 12, 12, 0.6);
+  color: rgba(235, 235, 235, 0.88);
+  font-size: 12px;
+  line-height: 1.5;
+  backdrop-filter: blur(6px);
+  z-index: 2;
+  pointer-events: none;
+}
+.brain-graph-legend-title { font-weight: 700; margin-bottom: 4px; color: #ffffff; }
+.brain-graph-legend-row { display: flex; align-items: center; gap: 8px; }
+.brain-graph-swatch { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.brain-graph-legend-stats { margin-top: 6px; color: rgba(200, 200, 200, 0.6); font-size: 11px; }
+
+.brain-graph-tooltip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  min-width: 170px;
+  max-width: 300px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(12, 12, 12, 0.92);
+  color: #eeeeee;
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+  z-index: 3;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+}
+.brain-graph-tooltip.is-shown { opacity: 1; }
+.brain-graph-tt-title { font-weight: 700; font-size: 13px; margin-bottom: 3px; color: #fff; word-break: break-word; }
+.brain-graph-tt-line { color: rgba(220, 220, 220, 0.8); }
+.brain-graph-tt-hint { margin-top: 5px; color: rgba(200, 200, 200, 0.45); font-size: 11px; }
+
+.brain-graph-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translate(-50%, 8px);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(12, 12, 12, 0.85);
+  color: #eeeeee;
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity 160ms ease, transform 160ms ease;
+  pointer-events: none;
+  z-index: 3;
+}
+.brain-graph-toast.is-shown { opacity: 1; transform: translate(-50%, 0); }
+
+.brain-graph-empty {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  color: rgba(220, 228, 255, 0.7);
+  font-size: 14px;
+  pointer-events: none;
+}
+
+/* light themes ("Match my Obsidian theme" in a light theme) */
+.brain-graph-host.is-light .brain-graph-btn,
+.brain-graph-host.is-light .brain-graph-search,
+.brain-graph-host.is-light .brain-graph-legend,
+.brain-graph-host.is-light .brain-graph-tooltip,
+.brain-graph-host.is-light .brain-graph-toast {
+  background: rgba(255, 255, 255, 0.82) !important;
+  color: var(--text-normal, #222) !important;
+  border-color: var(--background-modifier-border, #ddd) !important;
+}
+.brain-graph-host.is-light .brain-graph-tt-title { color: var(--text-normal, #222); }
+.brain-graph-host.is-light .brain-graph-tt-line,
+.brain-graph-host.is-light .brain-graph-legend-stats,
+.brain-graph-host.is-light .brain-graph-tt-hint { color: var(--text-muted, #666); }
+.brain-graph-host.is-light .brain-graph-legend-title { color: var(--text-accent, #7b6cd9); }
+.brain-graph-host.is-light .brain-graph-search::placeholder { color: var(--text-faint, #999); }
+
+@media (prefers-reduced-motion: reduce) {
+  .brain-graph-tooltip, .brain-graph-toast { transition: none; }
+}
+
+/* status bar button */
+.brain-graph-statusbar { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.brain-graph-statusbar:hover { color: var(--text-normal); }
+.brain-graph-statusbar-icon { display: inline-flex; }
+.brain-graph-statusbar-icon svg { width: 14px; height: 14px; }
+
+/* v2.1: spread-out button state, heart legend row */
+.brain-graph-btn.is-on { background: rgba(255, 255, 255, 0.16); color: #ffffff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35); }
+.brain-graph-legend-heart { font-weight: 600; margin-bottom: 4px; }
+.brain-graph-empty.is-hidden { display: none; }
+.brain-graph-note-input { width: 260px; }

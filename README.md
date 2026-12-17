@@ -1,0 +1,97 @@
+# Cerebra
+
+**See your Obsidian vault as a rotating 3D hologram of a brain, spine and beating heart.**
+
+Your main note glows at the core of the brain. Notes linked to it fill the brain around it. Your second most important note lives in a beating heart. Notes that aren't linked to the main note run down the spine, one vertebra per note, so the spine grows as you write.
+
+![Cerebra overview](images/cerebra-overview.png)
+
+## Features
+
+- **A real 3D anatomy hologram.** About 160,000 white points draw:
+  - the brain: both hemispheres with folds and grooves, the cerebellum and the brainstem
+  - the spine: the spinal cord, all 26 vertebrae with discs and bony processes, and the spinal nerves
+  - Drag to rotate, scroll to zoom. It slowly turns by itself when you leave it alone.
+- **The Main Note at the core.** The note in the middle of the brain is chosen in this order:
+  1. the note you pick in settings
+  2. a note with `brain: main` in its frontmatter
+  3. a note called *Main Note*, *Home*, *Index* or *README*
+  4. your most linked note
+- **Brain notes.** Every note linked to the main note sits in the brain. The fewer links away it is, the nearer it sits to the core, and notes on the same branch of links stay together.
+- **A coloured, beating heart.** It holds your *second main note*: the note with the most smaller notes linked to it.
+  - It is the only coloured part: the arteries are red and the veins blue, and a pulse runs along the aorta and up the carotid arteries with every beat.
+  - Its links to the brain are drawn in red.
+- **The spine fills as you write.**
+  - Notes not linked to the main note sit on the vertebrae in the order you created them, from C1 at the top.
+  - After 26 notes, the extra notes branch out along the spinal nerves.
+  - A new note travels up the spinal cord to its place.
+- **Spread out.** One button pulls everything apart into an exploded view, so every note is easy to see and read:
+  - the brain halves and lobes fly apart
+  - the vertebrae separate, with their discs floating in the gaps
+  - the heart moves forward
+  - Press it again and everything comes back together.
+- **Synapse pulses.** Signals travel along your links, and the note they reach flashes.
+
+![Brain close-up](images/cerebra-brain.png)
+
+![The heart](images/cerebra-heart.png)
+
+![Spread out](images/cerebra-spread.png)
+
+## How to install
+
+### From Obsidian (once it is approved)
+Open **Settings → Community plugins → Browse**, search for **Cerebra**, install it and turn it on.
+
+### With BRAT (before approval)
+1. Install and turn on the **BRAT** community plugin.
+2. Run the command **BRAT: Add a beta plugin for testing**.
+3. Paste `https://github.com/jakecamaj/cerebra` and confirm.
+
+### By hand
+1. Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/jakecamaj/cerebra/releases/latest).
+2. Put them in a folder called `cerebra` inside your vault's `.obsidian/plugins/` folder.
+3. Restart Obsidian and turn on **Cerebra** in **Settings → Community plugins**.
+
+## How to use it
+
+- **Open it:** click **Cerebra** in the status bar (bottom right), or run **Cerebra: Open the 3D brain** from the command palette. It also opens once by itself after you install it.
+- **Move around:** drag to rotate. Shift-drag or right-drag to pan. Scroll or pinch to zoom. Double-click empty space to fit the view.
+- **Notes:**
+  - **Hover** a note to see where it is, how many links away from the main note it is, and when you created it. Hold Cmd/Ctrl for Obsidian's page preview.
+  - **Click** a note to open it (Cmd/Ctrl-click opens it in a new tab).
+  - **Right-click** a note to make it the Main Note, put it in the heart, or focus on it.
+- **Toolbar:** fit the brain, fit everything, focus the main note, auto-rotate on/off, **spread out**, cycle labels, pause pulses, make the open note the main note, settings, and a search box (press Enter to fly to a note).
+- **Commands:**
+  - Make the current note the Main Note
+  - Put the current note in the heart
+  - Spread out / bring back together
+  - Show the current note in the brain
+
+## Settings
+
+- **Name:** what the plugin is called on its tab and status-bar button.
+- **Main Note** and **Heart Note:** which notes go there. Leave them empty to pick automatically.
+- **Heart:** show or hide the heart, heart and vein colours, heartbeat on/off, heart rate.
+- **Spine:**
+  - which notes go down the spine: notes not linked to the main note, your newest notes, notes in chosen folders, or none
+  - spine order: created, modified or name
+- **Hologram:**
+  - colour: white, cool silver or your accent colour
+  - detail, i.e. how many points (lower it on slower devices)
+  - brightness, glow, auto-rotate and rotation speed, scan line
+  - note labels, note size, region and vertebra labels
+- **Motion:**
+  - pulses, breathing glow, the new-note animation
+  - whether to follow your system's *Reduce motion* setting. It does by default; while it's on, the hologram stays still.
+- **Notes:** folders to hide, and whether to always open notes in a new tab.
+
+## Privacy and performance
+
+Cerebra reads only your vault's note names, dates and links, using Obsidian's own link index. It sends nothing over the network and changes none of your notes.
+
+It draws everything itself on a canvas, without WebGL or other libraries. On a typical laptop a vault of about 900 notes draws in under 10 ms per frame. If it feels slow on your device, lower **Detail** in settings.
+
+## Licence
+
+[MIT](LICENSE)
