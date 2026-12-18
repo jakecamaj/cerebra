@@ -40,9 +40,7 @@ Your main note glows at the core of the brain. Notes linked to it fill the brain
 
 ![Brain close-up](images/cerebra-brain.png)
 
-![The heart](images/cerebra-heart.png)
-
-![Rib cage and organs](images/cerebra-body.png)
+![The heart, rib cage and organ notes](images/cerebra-heart.png)
 
 ![Spread out](images/cerebra-spread.png)
 
@@ -114,7 +112,7 @@ Every release file has a GitHub artifact attestation. To check that a downloaded
 gh attestation verify main.js -R jakecamaj/cerebra
 ```
 
-It draws everything itself on a canvas, without WebGL or other libraries. On a typical laptop a vault of about 900 notes draws in under 10 ms per frame. If it feels slow on your device, lower **Detail** in settings.
+It draws everything itself on a canvas, without WebGL or other libraries. On a typical laptop a vault of about 900 notes draws in about 12 ms per frame with every body part on. If it feels slow on your device, lower **Detail** in settings, or turn off parts of the body under **Body**.
 
 ## Licence
 
