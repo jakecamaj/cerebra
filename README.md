@@ -1,16 +1,19 @@
 # Cerebra
 
-**See your Obsidian vault as a rotating 3D hologram of a brain, spine and beating heart.**
+**See your Obsidian vault as a rotating 3D hologram of a brain, spine, rib cage, organs and a beating heart.**
 
-Your main note glows at the core of the brain. Notes linked to it fill the brain around it. Your second most important note lives in a beating heart. Notes that aren't linked to the main note run down the spine, one vertebra per note, so the spine grows as you write.
+Your main note glows at the core of the brain. Notes linked to it fill the brain around it. Your second most important note lives in a beating heart, and the next ones in the lungs, liver, stomach, kidneys and intestines. Notes that aren't linked to the main note run down the spine, one vertebra per note, then along the ribs, so your skeleton grows as you write.
 
 ![Cerebra overview](images/cerebra-overview.png)
 
 ## Features
 
-- **A real 3D anatomy hologram.** About 160,000 white points draw:
+- **A real 3D anatomy hologram.** About 250,000 white points draw:
   - the brain: both hemispheres with folds and grooves, the cerebellum and the brainstem
   - the spine: the spinal cord, all 26 vertebrae with discs and bony processes, and the spinal nerves
+  - the rib cage: 12 pairs of ribs, their cartilages and the sternum
+  - the organs: lungs with their airways, windpipe, diaphragm, liver, stomach, kidneys and intestines
+  - the nervous system: the vagus and phrenic nerves, the nerves under the ribs, the sympathetic chains, and nerves heading out to the arms and legs
   - Drag to rotate, scroll to zoom. It slowly turns by itself when you leave it alone.
 - **The Main Note at the core.** The note in the middle of the brain is chosen in this order:
   1. the note you pick in settings
@@ -21,20 +24,25 @@ Your main note glows at the core of the brain. Notes linked to it fill the brain
 - **A coloured, beating heart.** It holds your *second main note*: the note with the most smaller notes linked to it.
   - It is the only coloured part: the arteries are red and the veins blue, and a pulse runs along the aorta and up the carotid arteries with every beat.
   - Its links to the brain are drawn in red.
+- **Organ notes.** After the heart, your next most important notes (each linked to at least 2 smaller notes) go into the right lung, left lung, liver, stomach, right kidney, left kidney and intestines, in that order. Organ notes have dashed rings and always show their names. To choose one yourself, put `brain: liver` (or `lungs`, `left lung`, `stomach`, `kidneys`, `left kidney`, `intestines`) in a note's frontmatter.
 - **The spine fills as you write.**
   - Notes not linked to the main note sit on the vertebrae in the order you created them, from C1 at the top.
-  - After 26 notes, the extra notes branch out along the spinal nerves.
+  - After 26 notes, the next ones fill the ribs pair by pair, from the top down (68 spots).
+  - After that, the extra notes branch out along the spinal nerves.
   - A new note travels up the spinal cord to its place.
 - **Spread out.** One button pulls everything apart into an exploded view, so every note is easy to see and read:
   - the brain halves and lobes fly apart
   - the vertebrae separate, with their discs floating in the gaps
   - the heart moves forward
+  - the rib cage opens with its vertebrae and the organs float out around the body
   - Press it again and everything comes back together.
 - **Synapse pulses.** Signals travel along your links, and the note they reach flashes.
 
 ![Brain close-up](images/cerebra-brain.png)
 
 ![The heart](images/cerebra-heart.png)
+
+![Rib cage and organs](images/cerebra-body.png)
 
 ![Spread out](images/cerebra-spread.png)
 
@@ -73,6 +81,7 @@ Open **Settings → Community plugins → Browse**, search for **Cerebra**, inst
 - **Name:** what the plugin is called on its tab and status-bar button.
 - **Main Note** and **Heart Note:** which notes go there. Leave them empty to pick automatically.
 - **Heart:** show or hide the heart, heart and vein colours, heartbeat on/off, heart rate.
+- **Body:** show or hide the rib cage, the organs and the nervous system, and whether organs hold notes.
 - **Spine:**
   - which notes go down the spine: notes not linked to the main note, your newest notes, notes in chosen folders, or none
   - spine order: created, modified or name
@@ -94,7 +103,7 @@ To draw the graph, it needs the list of every note in your vault, so Obsidian's 
 
 - **The list of notes** (`vault.getMarkdownFiles`): each note's path, name, and created and modified dates. These place notes in the brain and on the spine.
 - **Links between notes** (`metadataCache.resolvedLinks`): Obsidian's own index of which notes link to which. These become the synapses.
-- **Frontmatter** (`metadataCache.getFileCache`): only to look for `brain: main` or `brain: heart`, which pin a note to the core or the heart.
+- **Frontmatter** (`metadataCache.getFileCache`): only to look for `brain: main`, `brain: heart` or an organ such as `brain: liver`, which pin a note to the core, the heart or that organ.
 - **Vault and index events:** to redraw when you create, rename or delete a note.
 
 It does not open the text of any note, and it saves nothing except its own settings.

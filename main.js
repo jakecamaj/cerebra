@@ -46,6 +46,10 @@ const DEFAULT_SETTINGS = {
   veinColor: '#3d7bff',
   heartBeat: true,
   heartRate: 64,
+  showRibs: true,
+  showOrgans: true,
+  organNotes: true,
+  showNerves: true,
   labels: 'smart',
   nodeScale: 1,
   pulses: true,
@@ -196,6 +200,19 @@ function spline3(pts, seg) {
   out.push(pts[pts.length - 1]);
   return out;
 }
+/** Cumulative lengths along a 3D polyline. */
+function polyCum(pts) {
+  const c = [0];
+  for (let i = 1; i < pts.length; i++) c.push(c[i - 1] + len3(sub3(pts[i], pts[i - 1])));
+  return c;
+}
+/** Point and unit tangent at distance d along a 3D polyline (cum from polyCum). */
+function polyAt(pts, cum, d) {
+  let lo = 1, hi = pts.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (cum[m] < d) lo = m + 1; else hi = m; }
+  const a = pts[lo - 1], b = pts[lo], f = clamp((d - cum[lo - 1]) / ((cum[lo] - cum[lo - 1]) || 1), 0, 1);
+  return { p: lerp3(a, b, f), t: norm3(sub3(b, a)) };
+}
 /** Exploded-view easing with a small overshoot. Input: local progress 0..1. */
 function exEase(e) { if (e <= 0) return 0; if (e >= 1) return 1; const t = e - 1; return 1 + 2.2 * t * t * t + 1.2 * t * t; }
 /**
@@ -217,11 +234,46 @@ function pickHeart(nodes, adj, mainId) {
   }
   return best;
 }
+/** The organs that hold notes, in order of importance after the heart. */
+const ORGANS = [['lungR', 'Right lung'], ['lungL', 'Left lung'], ['liver', 'Liver'], ['stomach', 'Stomach'], ['kidneyR', 'Right kidney'], ['kidneyL', 'Left kidney'], ['intestines', 'Intestines']];
+const ORGAN_NAMES = Object.fromEntries(ORGANS);
+const ORGAN_ALIASES = {
+  lung: 'lungR', lungs: 'lungR', 'right lung': 'lungR', 'right-lung': 'lungR', 'left lung': 'lungL', 'left-lung': 'lungL',
+  liver: 'liver', stomach: 'stomach', kidney: 'kidneyR', kidneys: 'kidneyR', 'right kidney': 'kidneyR', 'right-kidney': 'kidneyR',
+  'left kidney': 'kidneyL', 'left-kidney': 'kidneyL', intestines: 'intestines', intestine: 'intestines', gut: 'intestines',
+};
+/**
+ * Notes for the organs: after the Main Note and the heart, the notes linked to the most smaller notes
+ * (at least 2), most important first. fixed: Map organ -> note chosen by frontmatter.
+ */
+function pickOrgans(nodes, adj, mainId, heartId, fixed) {
+  const out = new Map(fixed || []);
+  const used = new Set([mainId, heartId, ...out.values()]);
+  const deg = (id) => (adj.get(id) || new Set()).size;
+  const name = (id) => (nodes.get(id).name || id).toLowerCase();
+  const ranked = [];
+  for (const id of nodes.keys()) {
+    if (used.has(id)) continue;
+    const d = deg(id);
+    let smaller = 0;
+    for (const o of adj.get(id) || []) if (deg(o) < d) smaller++;
+    if (smaller >= 2) ranked.push({ id, smaller, d });
+  }
+  ranked.sort((a, b) => b.smaller - a.smaller || b.d - a.d || (name(a.id) < name(b.id) ? -1 : 1));
+  for (const [key] of ORGANS) {
+    if (out.has(key)) continue;
+    const nx = ranked.shift();
+    if (!nx) break;
+    out.set(key, nx.id);
+  }
+  return out;
+}
 const rgbaStr = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${clamp(a, 0, 1).toFixed(3)})`;
 
 const REGION_NAMES = {
   core: 'Core (Main Note)', frontal: 'Frontal lobe', parietal: 'Parietal lobe', temporal: 'Temporal lobe',
   occipital: 'Occipital lobe', cerebellum: 'Cerebellum', spine: 'Spinal cord', nerve: 'Spinal nerve', heart: 'Heart',
+  rib: 'Rib cage', ...ORGAN_NAMES,
 };
 
 /* ------------------------------------------------------------------ anatomy */
@@ -267,6 +319,8 @@ class Anatomy3D {
     this.buildSpine();
     this.buildExplode();
     this.buildHeartFrame();
+    this.buildRibs();
+    this.buildOrgans();
   }
   /* ----- exploded view: where every part goes when the view is spread out ----- */
   buildExplode() {
@@ -307,6 +361,303 @@ class Anatomy3D {
     const B = add3(C, mul3(u, -100));
     const sh = this.spineShift(v.s);
     this.heart = { C, B, u, v: pv, w: pw, Lh, s: v.s, off: [sh[0] - 430, sh[1] - 40, 120], apex: add3(B, mul3(u, Lh)) };
+  }
+  /* ----- rib cage: 12 pairs of ribs on T1–T12, their costal cartilages and the sternum ----- */
+  buildRibs() {
+    const V = this.vertebrae, T = (k) => V.find((x) => x.label === 'T' + k);
+    const t2 = T(2), t6 = T(6), t9 = T(9);
+    const S0 = [t2.x - 300, t2.y + 24], S1 = [t9.x - 372, t9.y + 17]; // top of the sternum and bottom of its body
+    const sx = (y) => S0[0] + ((S1[0] - S0[0]) * (y - S0[1])) / (S1[1] - S0[1]);
+    const attachY = (k) => (k === 1 ? S0[1] + 15 : S0[1] + 60 + (k - 2) * 45);
+    const halfW = [120, 175, 215, 245, 265, 278, 285, 288, 285, 275, 255, 230];
+    const y7 = attachY(7);
+    this.ribs = [];
+    for (let k = 1; k <= 12; k++) {
+      const v = T(k), vi = V.indexOf(v), b = halfW[k - 1], xBack = v.x + 40;
+      for (const side of [-1, 1]) {
+        let phiE, xE = null, yE, target = null;
+        if (k <= 7) { // true ribs: cartilage straight to the sternum
+          phiE = 0.8 * Math.PI;
+          const ya = attachY(k);
+          target = [sx(ya), ya, side * 16];
+          xE = target[0] + 34 + 4 * k;
+          yE = ya + lerp(-5, 55, (k - 1) / 6);
+        } else if (k <= 10) { // false ribs: cartilage joins the rib above (the costal margin)
+          phiE = 0.86 * Math.PI;
+          const j = k - 7, ty = y7 + 30 + j * 30;
+          target = [sx(y7) + j * 28, ty, side * (20 + j * 38)];
+          xE = target[0] + 45;
+          yE = ty + 70;
+        } else { // floating ribs
+          phiE = (k === 11 ? 0.6 : 0.45) * Math.PI;
+          yE = v.y + (k === 11 ? 100 : 80);
+        }
+        const om = 1 - Math.cos(phiE);
+        const a = xE != null ? (xBack - xE) / om : k === 11 ? 170 : 150;
+        const xc = xBack - a, D = (yE - v.y) / (om / 2);
+        const at = (phi) => [xc + a * Math.cos(phi), v.y + (D * (1 - Math.cos(phi))) / 2, side * b * Math.sin(phi)];
+        const bone = [[v.x - 6, v.y - 6, side * 22], [v.x + 20, v.y - 3, side * 46]];
+        for (let phi = 0.12 * Math.PI; phi < phiE - 1e-6; phi += 0.02 * Math.PI) bone.push(at(phi));
+        bone.push(at(phiE));
+        let cart = null;
+        if (target) {
+          const E = bone[bone.length - 1];
+          cart = spline3([E, [lerp(E[0], target[0], 0.55) - 8, lerp(E[1], target[1], 0.45), side * lerp(Math.abs(E[2]), Math.abs(target[2]), 0.62)], target], 8);
+        }
+        const sh = this.spineShift(v.s);
+        // spread out: each rib stays with its vertebra and the cage opens forwards and sideways
+        const off = (p) => [sh[0] + (p[0] - v.x) * 0.45, sh[1], sh[2] + p[2] * 0.55];
+        const cum = polyCum(bone), L = cum[cum.length - 1];
+        const slots = (k > 10 ? [0.45, 0.85] : [0.3, 0.55, 0.8]).map((f) => polyAt(bone, cum, f * L).p);
+        this.ribs.push({ k, side, v, vi, bone, cart, off, dl: this.spineDelay(v.s) + 0.03, slots });
+      }
+    }
+    // spots for notes: the first spot of every rib from the top down (right, then left), then the second, then the third
+    this.ribSlots = [];
+    for (let j = 0; j < 3; j++) this.ribs.forEach((rib, i) => { if (rib.slots[j]) this.ribSlots.push({ rib: i, j, p: rib.slots[j] }); });
+    const ys = [1, 2, 3, 4, 5, 6, 7].map(attachY);
+    const shY = (y) => { // the drop of the rib that joins the sternum at height y, so the sternum stays with its ribs
+      let k = 0;
+      while (k < 5 && y > ys[k + 1]) k++;
+      const f = clamp((y - ys[k]) / (ys[k + 1] - ys[k]), 0, 1);
+      return lerp(this.spineShift(T(k + 1).s)[1], this.spineShift(T(k + 2).s)[1], f);
+    };
+    this.sternum = {
+      top: S0[1], bot: S1[1] + 70, x: sx,
+      halfW: (y) => {
+        const t = (y - S0[1]) / (S1[1] - S0[1]);
+        return t < 0.18 ? lerp(32, 20, t / 0.18) : t <= 1 ? lerp(21, 26, (t - 0.18) / 0.82) : lerp(13, 3, clamp((t - 1) / 0.22, 0, 1));
+      },
+      off: (p) => [(p[0] - t6.x) * 0.45, shY(p[1]), p[2] * 0.55],
+      dl: this.spineDelay(t6.s) + 0.03,
+    };
+  }
+  /* ----- organs: where each sits, where its note goes, and where it moves when spread out ----- */
+  buildOrgans() {
+    const V = this.vertebrae, T = (l) => V.find((x) => x.label === l);
+    const t5 = T('T5'), t6 = T('T6'), t10 = T('T10'), t11 = T('T11'), t12 = T('T12'), l1 = T('L1'), l3 = T('L3');
+    const sh = (v) => this.spineShift(v.s);
+    this.lungC = (side) => [t6.x - 150, t6.y + 10, side * 150];
+    // the dome of the diaphragm under the lungs and heart (lower towards the back)
+    this.lungBaseY = (x, z) => t6.y + 205 + (x - (t6.x - 150)) * 0.22 - 45 * Math.exp(-(((Math.abs(z) - 150) / 100) ** 2));
+    this.liverC = [t11.x - 175, t11.y + 25, -85];
+    this.cardia = [t11.x - 95, t11.y + 15, 42];
+    this.gutBase = [l3.x - 240, l3.y, 0];
+    const mk = (key, C, off, dl, v, label) => ({ key, name: ORGAN_NAMES[key], C, off, dl, s: v.s, label });
+    const lc = this.liverC, cd = this.cardia, gb = this.gutBase;
+    this.organs = [
+      mk('lungR', [t6.x - 175, t6.y - 40, -170], [-140, sh(t5)[1] - 60, -300], 0.22, t5, ['LUNGS', t6.x - 260, t6.y - 170, -250]),
+      mk('lungL', [t6.x - 175, t6.y - 40, 175], [-140, sh(t5)[1] - 60, 300], 0.22, t5, null),
+      mk('liver', [lc[0] + 15, lc[1] - 5, -120], [-260, sh(t11)[1] + 40, -300], 0.25, t11, ['LIVER', lc[0] - 150, lc[1] + 80, -220]),
+      mk('stomach', [cd[0] - 130, cd[1] + 70, 115], [-330, sh(t12)[1] + 40, 270], 0.27, t12, ['STOMACH', cd[0] - 250, cd[1] + 150, 190]),
+      mk('kidneyR', [l1.x - 12, l1.y + 45, -128], [150, sh(l1)[1] + 30, -330], 0.3, l1, null),
+      mk('kidneyL', [l1.x - 12, l1.y + 20, 128], [150, sh(l1)[1] + 30, 330], 0.3, l1, ['KIDNEYS', l1.x + 10, l1.y + 160, 175]),
+      mk('intestines', [gb[0], gb[1] + 30, 0], [-380, sh(l3)[1] + 140, -20], 0.33, l3, ['INTESTINES', gb[0] - 150, gb[1] + 210, 0]),
+    ];
+    this.organMap = new Map(this.organs.map((o) => [o.key, o]));
+    this.diaphragmOff = [-120, sh(t10)[1] - 20, 0];
+  }
+  /**
+   * Scatter points over a tube along a 3D polyline. dens: points per unit length. rFn(f): radius.
+   * bFn(f, u, ang, d): brightness (0 skips). flat: a flat band (ribs) instead of a round tube.
+   * fix(q): optional, may move a point (or return null to drop it).
+   */
+  tubeCloud(pts, dens, rFn, bFn, add, rand, flat, fix) {
+    const cum = polyCum(pts), L = cum[cum.length - 1] || 1;
+    const n = Math.round(L * dens);
+    for (let i = 0; i < n; i++) {
+      const d = rand() * L, f = d / L;
+      const { p, t } = polyAt(pts, cum, d);
+      let n1 = sub3([0, 1, 0], mul3(t, t[1]));
+      if (len3(n1) < 0.25) n1 = sub3([1, 0, 0], mul3(t, t[0]));
+      n1 = norm3(n1);
+      const n2 = cross3(t, n1), r = rFn(f);
+      let q, u, ang;
+      if (flat) { u = rand() * 2 - 1; q = add3(p, add3(mul3(n1, u * r), mul3(n2, (rand() * 2 - 1) * 0.35 * r))); }
+      else { ang = rand() * TAU; u = Math.cos(ang); q = add3(p, add3(mul3(n1, u * r), mul3(n2, Math.sin(ang) * r))); }
+      if (fix) { q = fix(q); if (!q) continue; }
+      const b = bFn(f, u, ang, d);
+      if (b > 0) add(q[0], q[1], q[2], b);
+    }
+    return L;
+  }
+  /** Lungs with their bronchial trees, windpipe, gullet, diaphragm, liver, stomach, kidneys and intestines. */
+  buildOrganCloud(add, setG, rand, D) {
+    const randDir = () => { const uz = rand() * 2 - 1, ph = rand() * TAU, r = Math.sqrt(1 - uz * uz); return [r * Math.cos(ph), r * Math.sin(ph), uz]; };
+    const org = (k) => this.organMap.get(k);
+    const Tv = (l) => this.vertebrae.find((x) => x.label === l);
+    const sp = (s, ant, z) => { const q = this.spineAt(s); return [q.x + q.ax * ant, q.y + q.ay * ant, z]; };
+    const sOfY = (y) => clamp(y - this.stemBottom[1], 0, this.spineLength);
+    const H = this.heart;
+    const t5 = Tv('T5'), t6 = Tv('T6'), t10 = Tv('T10'), l1 = Tv('L1');
+    const below = (q) => { const yb = this.lungBaseY(q[0], q[2]) + 14; return q[1] < yb ? [q[0], yb + rand() * 3, q[2]] : q; };
+    /* lungs */
+    const carina = sp(t5.s, 105, 0);
+    const trachOff = this.spineShift(sOfY(carina[1]));
+    for (const side of [-1, 1]) {
+      const O = org(side < 0 ? 'lungR' : 'lungL'), c = this.lungC(side);
+      setG(() => O.off, O.dl);
+      const n = Math.round(7000 * D);
+      for (let i = 0; i < n; i++) {
+        const [ux, uy, uz] = randDir();
+        const top = uy < 0;
+        const hf = top ? 0.6 + 0.4 * (1 + uy) : 1; // narrower towards the apex
+        const zf = uz * side < 0 ? 0.72 : 1;    // flatter inner face
+        const x = c[0] + ux * 168 * hf, z = c[2] + uz * 112 * hf * zf;
+        let y = c[1] + uy * (top ? 270 : 230);
+        const base = this.lungBaseY(x, z);
+        if (y > base) y = base - rand() * 3; // the base rests on the diaphragm
+        if (H && len3(sub3([x, y, z], H.C)) < 150) continue; // room for the heart
+        let b = 0.12 + rand() * 0.06;
+        if (Math.abs(y - c[1] + (x - c[0]) * 0.9 - 40) < 6) b = 0.42; // oblique fissure between the lobes
+        if (side < 0 && x < c[0] && Math.abs(y - (c[1] - 30)) < 5) b = 0.38; // horizontal fissure (right lung)
+        add(x, y, z, b);
+      }
+      // main bronchus from the carina, then a branching bronchial tree
+      const hil = [t6.x - 120, t5.y + 35, side * 72];
+      setG((x, y, z) => lerp3(trachOff, O.off, clamp(Math.abs(z) / 72, 0, 1)), O.dl);
+      this.tubeCloud([carina, hil], 2.4 * D, () => 9, () => 0.36, add, rand);
+      setG(() => O.off, O.dl);
+      const inside = (p) => ((p[0] - c[0]) / 168) ** 2 + ((p[1] - c[1]) / 250) ** 2 + ((p[2] - c[2]) / 112) ** 2 < 0.75;
+      const branch = (p, dir, len, r, gen) => {
+        const end = add3(p, mul3(dir, len));
+        this.tubeCloud([p, end], (0.55 + r * 0.25) * D, () => r, () => 0.34 - gen * 0.05, add, rand);
+        if (gen >= 2) return;
+        for (let k = 0; k < 3; k++) {
+          let nd = add3(mul3(dir, 0.6), mul3(randDir(), 0.75));
+          if (!inside(end)) nd = add3(nd, mul3(norm3(sub3(c, end)), 0.9));
+          branch(end, norm3(nd), len * 0.68, r * 0.68, gen + 1);
+        }
+      };
+      branch(hil, norm3([-0.25, -0.75, side * 0.45]), 95, 6.5, 0);
+      branch(hil, norm3([-0.7, 0.15, side * 0.5]), 85, 6, 0);
+      branch(hil, norm3([0.25, 0.8, side * 0.35]), 110, 6.5, 0);
+    }
+    /* windpipe with its cartilage rings, larynx, and the gullet down to the stomach */
+    setG((x, y) => this.spineShift(sOfY(y)), (x, y) => this.spineDelay(sOfY(y)));
+    const tr = [];
+    for (let s = 110; s < t5.s; s += 30) tr.push(sp(s, lerp(88, 105, (s - 110) / (t5.s - 110)), 0));
+    tr.push(carina);
+    this.tubeCloud(tr, 2.2 * D, () => 15, (f, u, ang, d) => (Math.cos(ang) > 0.55 ? 0.07 : d % 16 < 4.5 ? 0.5 : 0.13), add, rand);
+    const lx = sp(92, 86, 0);
+    for (let i = 0; i < 700 * D; i++) { const [ux, uy, uz] = randDir(); add(lx[0] + ux * 24, lx[1] + uy * 26, uz * 26, Math.abs(uy) > 0.85 ? 0.4 : 0.2); }
+    const es = [];
+    for (let s = 110; s <= t10.s; s += 50) es.push(sp(s, 48, lerp(0, 24, (s - 110) / (t10.s - 110))));
+    es.push(this.cardia);
+    this.tubeCloud(es, 0.9 * D, () => 9, () => 0.12, add, rand);
+    /* diaphragm: two domes under the lungs and heart */
+    setG(() => this.diaphragmOff, 0.24);
+    for (let i = 0; i < 3200 * D; i++) {
+      const x = -150 + rand() * 400, z = -285 + rand() * 570;
+      const e = ((x - 50) / 200) ** 2 + (z / 285) ** 2;
+      if (e > 1 || (Math.abs(z) < 50 && x > 140)) continue;
+      add(x + (rand() - 0.5) * 4, this.lungBaseY(x, z) + 9 + (rand() - 0.5) * 4, z, e > 0.88 ? 0.3 : 0.07);
+    }
+    /* liver: a wedge under the right dome, thick on the right, thin on the left */
+    const LV = org('liver'), lc = this.liverC;
+    setG(() => LV.off, LV.dl);
+    for (let i = 0; i < 5500 * D; i++) {
+      const [ux, uy, uz] = randDir();
+      const thick = 0.42 + (0.58 * (1 - uz)) / 2;
+      const x = lc[0] + ux * 140, z = lc[2] + uz * 175;
+      const q = below([x, lc[1] + uy * 82 * thick * (uy > 0 ? 0.75 : 1), z]);
+      add(q[0], q[1], q[2], Math.abs(z - (lc[2] + 70)) < 5 && uy < 0 ? 0.36 : 0.11 + rand() * 0.05);
+    }
+    for (let i = 0; i < 400 * D; i++) { const [ux, uy, uz] = randDir(); add(lc[0] - 95 + ux * 16, lc[1] + 55 + uy * 28, lc[2] + 55 + uz * 16, 0.24); } // gallbladder
+    /* stomach: a J-shaped bag from the gullet to the pylorus, with folds */
+    const SO = org('stomach'), cd = this.cardia;
+    setG(() => SO.off, SO.dl);
+    const stPath = spline3([cd, [cd[0] - 25, cd[1] - 35, 100], [cd[0] - 90, cd[1] + 15, 140], [cd[0] - 150, cd[1] + 75, 120], [cd[0] - 180, cd[1] + 120, 55], [cd[0] - 170, cd[1] + 125, -10], [cd[0] - 140, cd[1] + 135, -50]], 8);
+    const rSt = (f) => (f < 0.18 ? lerp(26, 62, f / 0.18) : f < 0.6 ? lerp(62, 50, (f - 0.18) / 0.42) : f < 0.88 ? lerp(50, 26, (f - 0.6) / 0.28) : lerp(20, 14, (f - 0.88) / 0.12));
+    this.tubeCloud(stPath, 9 * D, rSt, (f, u, ang) => 0.1 + 0.16 * Math.pow(0.5 + 0.5 * Math.sin(ang * 7 + f * 26), 6), add, rand, false, below);
+    /* kidneys with the adrenal glands on top and the ureters */
+    for (const side of [-1, 1]) {
+      const K = org(side < 0 ? 'kidneyR' : 'kidneyL');
+      setG(() => K.off, K.dl);
+      const kc = [l1.x - 12, l1.y + (side < 0 ? 45 : 20), side * 128];
+      for (let i = 0; i < 1800 * D; i++) {
+        const [ux, uy, uz] = randDir();
+        if (uz * side < -0.6 && Math.abs(uy) < 0.32 && rand() < 0.85) continue; // the hilum notch
+        add(kc[0] + ux * 36, kc[1] + uy * 84, kc[2] + uz * 44, 0.13 + rand() * 0.06 + (Math.abs(uy) > 0.9 ? 0.1 : 0));
+      }
+      for (let i = 0; i < 400 * D; i++) { const [ux, uy, uz] = randDir(); add(kc[0] + ux * 26, kc[1] - 98 + uy * 14, side * 112 + uz * 20, 0.2); }
+      this.tubeCloud(spline3([[kc[0] - 10, kc[1] + 10, side * 86], [kc[0] - 30, kc[1] + 120, side * 70], [kc[0] - 50, kc[1] + 250, side * 58]], 6), 0.8 * D, () => 3, (f) => 0.22 * (1 - f * 0.7), add, rand);
+    }
+    /* intestines: the large intestine framing the coils of the small intestine */
+    const IN = org('intestines'), gb = this.gutBase;
+    setG(() => IN.off, IN.dl);
+    const P = (dx, dy, z) => [gb[0] + dx, gb[1] + dy, z];
+    const colon = spline3([P(50, 150, -150), P(30, 20, -165), P(10, -70, -160), P(-10, -60, -120), P(-40, -40, -50), P(-45, -35, 50), P(20, -110, 160), P(50, 20, 175), P(50, 130, 165), P(10, 190, 110), P(20, 215, 30), P(130, 225, 0), P(220, 215, 0)], 8);
+    this.tubeCloud(colon, 4 * D, (f) => (f > 0.85 ? 19 : 24), (f, u, ang, d) => 0.09 + 0.22 * Math.pow(0.5 + 0.5 * Math.cos(d * 0.22), 8), add, rand);
+    const sc = P(-10, 40, -5);
+    let p = sc.slice(), dir = norm3([1, 0.2, 0.4]);
+    const gut = [p];
+    for (let i = 0; i < 300; i++) {
+      dir = norm3(add3(dir, mul3(randDir(), 0.55)));
+      const e = ((p[0] - sc[0]) / 70) ** 2 + ((p[1] - sc[1]) / 90) ** 2 + ((p[2] - sc[2]) / 115) ** 2;
+      if (e > 0.7) dir = norm3(add3(dir, mul3(norm3(sub3(sc, p)), 0.8)));
+      p = add3(p, mul3(dir, 9));
+      gut.push(p);
+    }
+    this.tubeCloud(gut, 1.6 * D, () => 10, () => 0.1 + rand() * 0.04, add, rand);
+  }
+  /** Peripheral nervous system: sympathetic chains, vagus and phrenic nerves, intercostal nerves, plexuses. */
+  buildNerveCloud(add, setG, rand, D, ribs) {
+    const randDir = () => { const uz = rand() * 2 - 1, ph = rand() * TAU, r = Math.sqrt(1 - uz * uz); return [r * Math.cos(ph), r * Math.sin(ph), uz]; };
+    const Tv = (l) => this.vertebrae.find((x) => x.label === l);
+    const sp = (s, ant, z) => { const q = this.spineAt(s); return [q.x + q.ax * ant, q.y + q.ay * ant, z]; };
+    const sOfY = (y) => clamp(y - this.stemBottom[1], 0, this.spineLength);
+    const spineSide = (k) => (x, y, z) => { const sh = this.spineShift(sOfY(y)); return [sh[0], sh[1], sh[2] + z * k]; };
+    const spineDl = (x, y) => this.spineDelay(sOfY(y));
+    const H = this.heart;
+    const nerve = (ctrl, dens, r, b) => this.tubeCloud(spline3(ctrl, 6), dens * D, typeof r === 'function' ? r : () => r, typeof b === 'function' ? b : () => b, add, rand);
+    /* sympathetic chains: a beaded cord down each side of the vertebral bodies */
+    setG(spineSide(0.3), spineDl);
+    for (const side of [-1, 1]) {
+      const chainAt = (v, s) => sp(s, 8 + v.bodyW / 2, side * (v.bodyW * 0.62 + 10));
+      const chain = [];
+      for (let s = 20; s < this.spineLength - 80; s += 24) chain.push(chainAt(this.vertebrae[this.vertebraIndexAt(s)], s));
+      this.tubeCloud(chain, 0.7 * D, () => 1.5, () => 0.22, add, rand);
+      for (const v of this.vertebrae) {
+        if (v.region === 'coccyx') continue;
+        const g = chainAt(v, v.s);
+        for (let i = 0; i < 30 * D; i++) { const [a, b, c] = randDir(); add(g[0] + a * 4, g[1] + b * 6, g[2] + c * 4, 0.5); }
+      }
+    }
+    /* vagus nerves: from the brainstem down the neck, past the heart and lungs, along the gullet to the stomach */
+    setG(spineSide(0.2), spineDl);
+    const st = this.stemBottom, cd = this.cardia, t5 = Tv('T5'), t10 = Tv('T10');
+    for (const side of [-1, 1]) {
+      nerve([[st[0] - 25, st[1] - 30, side * 18], sp(60, 66, side * 40), sp(180, 70, side * 40), sp(Tv('T2').s, 92, side * 34), sp(t5.s, 70, side * 48), sp(Tv('T8').s, 52, side * 16), sp(t10.s, 50, 24 + side * 10), [cd[0] + 6, cd[1] - 10, cd[2] + side * 12]], 1.1, 2, 0.36);
+      if (H) nerve([sp(Tv('T3').s, 85, side * 34), lerp3(sp(Tv('T3').s, 85, side * 34), H.B, 0.5), H.B], 0.6, 1.2, 0.22); // to the heart
+    }
+    /* phrenic nerves: from the neck down beside the heart to the diaphragm */
+    if (H) for (const side of [-1, 1]) {
+      nerve([sp(130, 45, side * 55), sp(230, 70, side * 72), [H.C[0] + 40, H.C[1] - 150, side * 120], [H.C[0] + 10, H.C[1] - 20, H.C[2] + side * 145], [H.C[0] - 10, this.lungBaseY(H.C[0], side * 150) + 10, side * 150]], 0.9, 1.6, 0.28);
+    }
+    /* intercostal nerves: under each rib */
+    if (ribs && this.ribs) for (const rib of this.ribs) {
+      if (rib.k > 11) continue;
+      setG((x, y, z) => rib.off([x, y, z]), rib.dl);
+      this.tubeCloud(rib.bone.slice(1).map((p) => [p[0], p[1] + 11, p[2] * 0.97]), 0.28 * D, () => 1.2, (f) => 0.2 * (1 - f * 0.5), add, rand);
+    }
+    /* brachial plexus out towards the arms, and the femoral and sciatic nerves towards the legs (they fade out) */
+    setG(spineSide(0.3), spineDl);
+    const c7 = Tv('C7'), l4 = Tv('L4'), S = Tv('S');
+    for (const side of [-1, 1]) {
+      const trunk = [c7.x - 30, c7.y + 30, side * 160];
+      for (const lab of ['C5', 'C6', 'C7', 'T1']) {
+        const v = Tv(lab);
+        nerve([[v.x + 5, v.y + 10, side * 60], [lerp(v.x, trunk[0], 0.5), lerp(v.y, trunk[1], 0.5), side * 110], trunk], 0.8, 2, 0.3);
+      }
+      nerve([trunk, [trunk[0] + 10, trunk[1] + 60, side * 250], [trunk[0] + 20, trunk[1] + 160, side * 320], [trunk[0] + 25, trunk[1] + 300, side * 350]], 1.2, (f) => 3 * (1 - f * 0.5), (f) => 0.34 * (1 - f));
+      const J = [l4.x - 50, l4.y + 90, side * 95];
+      for (const lab of ['L2', 'L3', 'L4']) { const v = Tv(lab); nerve([[v.x + 5, v.y + 15, side * 55], J], 0.8, 2, 0.28); }
+      nerve([J, [J[0] - 60, J[1] + 110, side * 118], [J[0] - 70, J[1] + 220, side * 125]], 1.1, 2.5, (f) => 0.3 * (1 - f));
+      const J2 = [S.x + 10, S.y + 10, side * 85];
+      for (const lab of ['L4', 'L5']) { const v = Tv(lab); nerve([[v.x + 5, v.y + 15, side * 55], J2], 0.8, 2.4, 0.3); }
+      nerve([J2, [S.x + 20, S.y + 110, side * 110], [S.x + 10, S.y + 220, side * 120]], 1.4, 3.5, (f) => 0.36 * (1 - f));
+    }
   }
   heartR(t) { return 116 * Math.pow(Math.max(0, Math.sin(Math.PI * (0.16 + 0.84 * t))), 0.75) * (1 - 0.2 * t); }
   /**
@@ -569,7 +920,8 @@ class Anatomy3D {
    * Build the hologram point cloud. Returns { pos: Float32Array(x,y,z...), b: Float32Array, n }.
    * b is brightness (0..1+). detail scales the point counts.
    */
-  buildCloud(detail) {
+  buildCloud(detail, opts) {
+    const o = opts || {};
     const D = clamp(detail, 0.25, 3);
     const rand = mulberry(90210);
     const noise = makeNoise(77);
@@ -746,6 +1098,23 @@ class Anatomy3D {
         }
       }
     }
+    /* --- rib cage: ribs (flat bands with bright edges), costal cartilages and the sternum --- */
+    if (o.ribs !== false && this.ribs) {
+      for (const rib of this.ribs) {
+        setG((x, y, z) => rib.off([x, y, z]), rib.dl);
+        this.tubeCloud(rib.bone, 1.5 * D, (f) => (f < 0.08 ? 5 : 7.5), (f, u) => (Math.abs(u) > 0.8 ? 0.62 : 0.24) * (f > 0.94 ? 1.25 : 1), add, rand, true);
+        if (rib.cart) this.tubeCloud(rib.cart, 0.9 * D, () => 6, (f, u) => (Math.abs(u) > 0.8 ? 0.32 : 0.1), add, rand, true);
+      }
+      const St = this.sternum;
+      setG((x, y, z) => St.off([x, y, z]), St.dl);
+      for (let i = 0; i < 2600 * D; i++) {
+        const y = lerp(St.top, St.bot, rand()), u = rand() * 2 - 1;
+        const edge = Math.abs(u) > 0.88 || y - St.top < 4 || St.bot - y < 4;
+        add(St.x(y) + (rand() - 0.5) * 8, y, u * St.halfW(y), edge ? 0.6 : 0.2);
+      }
+    }
+    if (o.organs !== false && this.organs) this.buildOrganCloud(add, setG, rand, D);
+    if (o.nerves !== false) this.buildNerveCloud(add, setG, rand, D, o.ribs !== false);
     return { pos: new Float32Array(P), b: new Float32Array(B), off: new Float32Array(O), dl: new Float32Array(DLs), n: B.length };
   }
   addVertebra(v, add, rand, D, setG) {
@@ -874,8 +1243,13 @@ function computeLayout3D(graph, A, s) {
   const { nodes, adj, mainId } = graph;
   const pos = new Map();
   const ids = [...nodes.keys()];
-  if (!ids.length || !nodes.has(mainId)) return { pos, brainIds: [], spineIds: [], maxDepth: 0, heartId: null };
+  if (!ids.length || !nodes.has(mainId)) return { pos, brainIds: [], spineIds: [], maxDepth: 0, heartId: null, organIds: new Map() };
   const heartId = s.showHeart !== false && A.heart && graph.heartId && graph.heartId !== mainId && nodes.has(graph.heartId) ? graph.heartId : null;
+  const organIds = new Map();
+  if (s.showOrgans !== false && s.organNotes !== false && A.organMap && graph.organIds) {
+    for (const [key, id] of graph.organIds) if (A.organMap.has(key) && id && id !== mainId && id !== heartId && nodes.has(id) && ![...organIds.values()].includes(id)) organIds.set(key, id);
+  }
+  const organSet = new Set(organIds.values());
   const name = (id) => (nodes.get(id).name || id).toLowerCase();
   const byName = (a, b) => (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0);
 
@@ -893,6 +1267,7 @@ function computeLayout3D(graph, A, s) {
   }
   spineSet.delete(mainId);
   if (heartId) spineSet.delete(heartId);
+  for (const id of organSet) spineSet.delete(id);
 
   /* 2. BFS tree from the Main Note: depth = shell, branch span = region */
   const brainIds = ids.filter((i) => !spineSet.has(i));
@@ -931,7 +1306,7 @@ function computeLayout3D(graph, A, s) {
 
   /* 3. 3D slots: shells by depth; within a shell, a Fibonacci sphere ordered front-to-back, so
         notes that share a branch (adjacent u) end up next to each other. */
-  const others = brainIds.filter((i) => i !== mainId && i !== heartId).sort((a, b) => depth.get(a) - depth.get(b) || uOf.get(a) - uOf.get(b));
+  const others = brainIds.filter((i) => i !== mainId && i !== heartId && !organSet.has(i)).sort((a, b) => depth.get(a) - depth.get(b) || uOf.get(a) - uOf.get(b));
   const N = others.length;
   const pts = [[A.C[0], A.C[1], 0]];
   const ptIds = [mainId];
@@ -1001,7 +1376,7 @@ function computeLayout3D(graph, A, s) {
     pos.set(id, { x, y, z, zone: 'brain', depth: depth.get(id), lobe: id === mainId ? 'core' : A.lobeAt(x, y, z) });
   });
 
-  /* 5. spine: oldest at C1, each newer note one vertebra lower; overflow onto spinal nerves */
+  /* 5. spine: oldest at C1, each newer note one vertebra lower; then the ribs; then the spinal nerves */
   const spineIds = [...spineSet];
   const cmp = {
     created: (a, b) => nodes.get(a).ctime - nodes.get(b).ctime || byName(a, b),
@@ -1010,12 +1385,16 @@ function computeLayout3D(graph, A, s) {
   }[s.spineOrder] || ((a, b) => nodes.get(a).ctime - nodes.get(b).ctime);
   spineIds.sort(cmp);
   const V = A.vertebrae.length;
+  const RS = s.showRibs !== false && A.ribSlots ? A.ribSlots.length : 0;
   spineIds.forEach((id, i) => {
     if (i < V) {
       const v = A.vertebrae[i];
       pos.set(id, { x: v.x, y: v.y, z: 0, zone: 'spine', vertebra: i, lobe: 'spine', s: v.s, depth: null });
+    } else if (i < V + RS) {
+      const sl = A.ribSlots[i - V], rib = A.ribs[sl.rib];
+      pos.set(id, { x: sl.p[0], y: sl.p[1], z: sl.p[2], zone: 'rib', rib: sl.rib, ribNo: rib.k, side: rib.side, slot: sl.j, vertebra: rib.vi, lobe: 'rib', s: rib.v.s, depth: null });
     } else {
-      const o = i - V;
+      const o = i - V - RS;
       const round = Math.floor(o / (V * 2));
       const within = o % (V * 2);
       const vi = within >> 1;
@@ -1028,7 +1407,11 @@ function computeLayout3D(graph, A, s) {
     const c = A.heart.C;
     pos.set(heartId, { x: c[0], y: c[1], z: c[2], zone: 'heart', lobe: 'heart', s: A.heart.s, depth: depth.has(heartId) ? depth.get(heartId) : null });
   }
-  return { pos, brainIds, spineIds, maxDepth, heartId };
+  for (const [key, id] of organIds) {
+    const O = A.organMap.get(key), c = O.C;
+    pos.set(id, { x: c[0], y: c[1], z: c[2], zone: 'organ', organ: key, lobe: key, s: O.s, depth: depth.has(id) ? depth.get(id) : null });
+  }
+  return { pos, brainIds, spineIds, maxDepth, heartId, organIds };
 }
 
 /* ------------------------------------------------------------------ renderer */
@@ -1177,9 +1560,12 @@ class HoloRenderer {
     this.veinRGB = parseColor(s.veinColor || DEFAULT_SETTINGS.veinColor);
     this.sprites.clear();
     this.buildLut();
-    if (this.cloudDetail !== s.detail) {
-      this.cloud = this.A.buildCloud(s.detail);
-      this.cloudDetail = s.detail;
+    const opts = { ribs: s.showRibs !== false, organs: s.showOrgans !== false, nerves: s.showNerves !== false };
+    const ck = [s.detail, opts.ribs, opts.organs, opts.nerves].join('|');
+    if (this.cloudKey !== ck) {
+      this.cloud = this.A.buildCloud(s.detail, opts);
+      this.cloudKey = ck;
+      this.cloudOpts = opts;
     }
     const hk = s.showHeart === false ? 'off' : String(s.detail);
     if (this.heartKey !== hk) {
@@ -1250,6 +1636,7 @@ class HoloRenderer {
     this.layout = L;
     this.mainId = graph.mainId;
     this.heartId = L.heartId || null;
+    this.organIds = L.organIds || new Map();
     const first = !this.hasData;
     const seen = new Set();
     let birthIdx = 0;
@@ -1281,6 +1668,7 @@ class HoloRenderer {
       const xo = this.nodeExplode(p, id === graph.mainId);
       n.ox = xo.o[0]; n.oy = xo.o[1]; n.oz = xo.o[2]; n.dl = xo.dl;
       n.zone = p.zone; n.depth = p.depth; n.lobe = p.lobe; n.vertebra = p.vertebra; n.side = p.side; n.slot = p.slot;
+      n.organ = p.organ; n.rib = p.rib; n.ribNo = p.ribNo;
       n.degree = (graph.adj.get(id) || new Set()).size;
       n.isMain = id === graph.mainId;
       if (n.birth) n.birth.route[n.birth.route.length - 1] = [p.x, p.y, p.z];
@@ -1317,6 +1705,8 @@ class HoloRenderer {
   nodeExplode(p, isMain) {
     const A = this.A;
     if (p.zone === 'heart') return { o: A.heart.off, dl: 0.3 };
+    if (p.zone === 'organ') { const O = A.organMap.get(p.organ); return { o: O.off, dl: O.dl }; }
+    if (p.zone === 'rib') { const rib = A.ribs[p.rib]; return { o: rib.off([p.x, p.y, p.z]), dl: rib.dl }; }
     if (p.zone === 'spine' || p.zone === 'nerve') {
       const v = A.vertebrae[p.vertebra], sh = A.spineShift(v.s);
       return { o: [sh[0], sh[1], p.zone === 'nerve' ? p.z * 1.2 : 0], dl: A.spineDelay(v.s) };
@@ -1354,6 +1744,7 @@ class HoloRenderer {
   styleNode(n) {
     const s = this.s;
     if (n.zone === 'heart') { n.r = 15 * s.nodeScale; return; }
+    if (n.zone === 'organ') { n.r = 12 * s.nodeScale; return; }
     n.r = (n.isMain ? 20 : (6.5 + Math.min(12, Math.sqrt(n.degree || 0) * 2.6)) * (this.crowd || 1)) * s.nodeScale;
   }
   updateLegend() {
@@ -1371,9 +1762,14 @@ class HoloRenderer {
     const live = [...this.nodes.values()].filter((n) => !n.dying);
     const brain = live.filter((n) => n.zone === 'brain').length;
     const spine = live.filter((n) => n.zone === 'spine' || n.zone === 'nerve').length;
+    const ribs = live.filter((n) => n.zone === 'rib').length;
+    const organs = live.filter((n) => n.zone === 'organ').length;
+    const vert = live.filter((n) => n.zone === 'spine').length;
     const V = this.A.vertebrae.length;
     this.el('div', 'brain-graph-legend-row', L).textContent = `${brain} notes in the brain`;
-    this.el('div', 'brain-graph-legend-row', L).textContent = `${spine} on the spine · ${Math.min(spine, V)}/${V} vertebrae lit`;
+    if (organs) this.el('div', 'brain-graph-legend-row', L).textContent = `${organs} in the organs`;
+    this.el('div', 'brain-graph-legend-row', L).textContent = `${spine} on the spine · ${vert}/${V} vertebrae lit`;
+    if (ribs) this.el('div', 'brain-graph-legend-row', L).textContent = `${ribs} on the ribs`;
     this.el('div', 'brain-graph-legend-row', L).textContent = `${this.edges.length} synapses (links)`;
     this.el('div', 'brain-graph-legend-stats', L).textContent = 'Drag to rotate · Shift/right-drag to pan · Scroll to zoom';
   }
@@ -1430,7 +1826,8 @@ class HoloRenderer {
     let extraX = 0;
     for (const n of this.nodes.values()) if (n.zone === 'nerve') extraX = Math.max(extraX, Math.abs(n.tz) * (1 + 0.7 * ex));
     const A = this.A;
-    const top = -380 - 300 * ex, bottom = A.stemBottom[1] + A.spineLength + 30 + ex * (A.exSpineBase + A.vertebrae.length * A.exGap);
+    const legs = this.cloudOpts && this.cloudOpts.nerves ? 120 : 0;
+    const top = -380 - 300 * ex, bottom = A.stemBottom[1] + A.spineLength + 30 + legs + ex * (A.exSpineBase + A.vertebrae.length * A.exGap);
     const e = ext(() => true);
     const top2 = Math.min(top, e.y0 - 50), bottom2 = Math.max(bottom, e.y1 + 50);
     const halfH = (bottom2 - top2) / 2;
@@ -1559,10 +1956,12 @@ class HoloRenderer {
     const line = (txt) => { this.el('div', 'brain-graph-tt-line', t).textContent = txt; };
     let where = REGION_NAMES[n.lobe] || '';
     if (n.zone === 'spine') where += ' · ' + this.A.vertebrae[n.vertebra].label;
-    if (n.zone === 'nerve') where += ' · ' + this.A.vertebrae[n.vertebra].label + (n.side < 0 ? ' (left)' : ' (right)');
+    if (n.zone === 'nerve') where += ' · ' + this.A.vertebrae[n.vertebra].label + (n.side < 0 ? ' (right)' : ' (left)');
+    if (n.zone === 'rib') where += ' · ' + (n.side < 0 ? 'right' : 'left') + ' rib ' + n.ribNo;
     line(where);
     if (n.isMain) line('Main Note: the core of the brain');
     else if (n.zone === 'heart') line('Heart Note: the second main note' + (n.depth != null ? ` · ${n.depth} synapse${n.depth === 1 ? '' : 's'} from the Main Note` : ''));
+    else if (n.zone === 'organ') line('Organ Note: one of your main notes' + (n.depth != null ? ` · ${n.depth} synapse${n.depth === 1 ? '' : 's'} from the Main Note` : ''));
     else if (n.zone === 'brain' && n.depth != null) line(`${n.depth} synapse${n.depth === 1 ? '' : 's'} from the Main Note`);
     else line('Not linked to the Main Note');
     const folder = !n.folder || n.folder === '/' ? 'vault root' : n.folder;
@@ -2071,10 +2470,11 @@ class HoloRenderer {
       // dark backing so a white note stands out against the white hologram
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = a * 0.75;
-      const big = n.isMain || n.zone === 'heart' ? 7 : 3.4;
+      const big = n.isMain || n.zone === 'heart' ? 7 : n.zone === 'organ' ? 5.5 : 3.4;
       ctx.drawImage(this.shadowSprite(), n.sx - r * big, n.sy - r * big, r * big * 2, r * big * 2);
       if (n.isMain) { this.drawMain(n, r, a); continue; }
       if (n.zone === 'heart') { this.drawHeartNote(n, r, a); continue; }
+      if (n.zone === 'organ') { this.drawOrganNote(n, r, a); continue; }
       ctx.globalCompositeOperation = 'lighter';
       const G = r * (3.6 + n.flash * 2.4);
       ctx.globalAlpha = a * (0.55 + n.flash * 0.45);
@@ -2171,6 +2571,43 @@ class HoloRenderer {
     }
     ctx.restore();
   }
+  drawOrganNote(n, r, a) {
+    const ctx = this.ctx, t = this.time;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const spr = this.sprite(), G = r * (4.6 + this.breathe + n.flash * 2);
+    ctx.globalAlpha = a * 0.7;
+    ctx.drawImage(spr, n.sx - G, n.sy - G, G * 2, G * 2);
+    ctx.globalCompositeOperation = 'source-over';
+    // two counter-rotating dashed rings mark an organ note
+    for (const [m, speed] of [[1.9, 14], [2.6, -9]]) {
+      ctx.setLineDash([3, 5]);
+      ctx.lineDashOffset = t * speed;
+      ctx.beginPath();
+      ctx.arc(n.sx, n.sy, r * m, 0, TAU);
+      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = `rgba(255,255,255,${0.6 * a})`;
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.globalAlpha = a;
+    ctx.beginPath();
+    ctx.arc(n.sx, n.sy, r, 0, TAU);
+    const g = ctx.createRadialGradient(n.sx - r * 0.3, n.sy - r * 0.3, r * 0.05, n.sx, n.sy, r);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.55, rgbaStr(this.tint, 0.95));
+    g.addColorStop(1, 'rgba(160,160,160,0.8)');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+    if (n.id === this.activeId || (this.hover && this.hover.id === n.id)) {
+      ctx.beginPath(); ctx.arc(n.sx, n.sy, r + 4, 0, TAU);
+      ctx.lineWidth = 2; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+    }
+    ctx.restore();
+  }
   drawMain(n, r, a) {
     const ctx = this.ctx, t = this.time, spr = this.sprite();
     ctx.save();
@@ -2250,12 +2687,18 @@ class HoloRenderer {
       ['OCCIPITAL', 410, -40, 0, lo('occipital')], ['CEREBELLUM', 340, 270, 0, mul3(A.exCerebellum, kc)], ['BRAINSTEM', 120, 250, 0, mul3(A.exStem, ks)],
     ];
     if (this.heartCloud) { const H = A.heart; items.push(['HEART', H.C[0] - 190, H.C[1] + 50, H.C[2], mul3(H.off, this.exK(0.3))]); }
+    const co = this.cloudOpts || {};
+    if (co.organs && A.organs) for (const O of A.organs) if (O.label) items.push([O.label[0], O.label[1], O.label[2], O.label[3], mul3(O.off, this.exK(O.dl))]);
+    if (co.ribs && A.ribs) {
+      const rib = A.ribs.find((r) => r.k === 8 && r.side > 0), p = rib.bone[Math.round(rib.bone.length * 0.55)];
+      items.push(['RIBS', p[0] - 30, p[1] + 20, p[2] + 40, mul3(rib.off(p), this.exK(rib.dl))]);
+    }
     for (const [t, x, y, z, o] of items) {
       const [sx, sy, d] = this.project(x + o[0], y + o[1], z + o[2]);
-      const small = t === 'BRAINSTEM' || t === 'CEREBELLUM' || t === 'HEART';
+      const small = !['FRONTAL', 'PARIETAL', 'TEMPORAL', 'OCCIPITAL'].includes(t);
       const size = clamp((26 * this.f) / d, 8, 22) * (small ? 0.7 : 1);
       ctx.font = `600 ${size}px var(--font-interface, system-ui), system-ui, sans-serif`;
-      ctx.fillStyle = t === 'HEART' ? rgbaStr(this.heartRGB.map((c) => Math.round(lerp(c, 255, 0.3))), 0.75 * introA) : `rgba(255,255,255,${0.2 * introA})`;
+      ctx.fillStyle = t === 'HEART' ? rgbaStr(this.heartRGB.map((c) => Math.round(lerp(c, 255, 0.3))), 0.75 * introA) : `rgba(255,255,255,${(small ? 0.3 : 0.2) * introA})`;
       ctx.fillText(sp(t), sx, sy);
     }
     const regions = { cervical: 'CERVICAL', thoracic: 'THORACIC', lumbar: 'LUMBAR', sacral: 'SACRAL' };
@@ -2291,14 +2734,14 @@ class HoloRenderer {
     const cands = [];
     for (const n of this.drawList || []) {
       if (n.dying || n.appear < 0.6) continue;
-      const important = n.isMain || n.zone === 'heart' || (focus && focus.has(n.id)) || this.searchHits.has(n.id) || n.id === this.activeId;
+      const important = n.isMain || n.zone === 'heart' || n.zone === 'organ' || (focus && focus.has(n.id)) || this.searchHits.has(n.id) || n.id === this.activeId;
       let show = important;
       if (!show) {
         if (mode === 'always') show = true;
         else if (mode === 'smart') show = !focus && (n.sr >= 6 || this.nodes.size < 40 || (this.explode > 0.5 && this.nodes.size < 400));
       }
       if (!show) continue;
-      const pri = (n.isMain ? 1e7 : 0) + (n.zone === 'heart' ? 8e6 : 0) + (this.hover && this.hover.id === n.id ? 5e6 : 0) + (focus && focus.has(n.id) ? 1e6 : 0) + (this.searchHits.has(n.id) ? 5e5 : 0) - n.sd + n.degree * 20;
+      const pri = (n.isMain ? 1e7 : 0) + (n.zone === 'heart' ? 8e6 : 0) + (n.zone === 'organ' ? 7e6 : 0) + (this.hover && this.hover.id === n.id ? 5e6 : 0) + (focus && focus.has(n.id) ? 1e6 : 0) + (this.searchHits.has(n.id) ? 5e5 : 0) - n.sd + n.degree * 20;
       cands.push([pri, n]);
     }
     cands.sort((a, b) => b[0] - a[0]);
@@ -2308,16 +2751,16 @@ class HoloRenderer {
     ctx.lineJoin = 'round';
     for (const [, n] of cands) {
       if (n.sx < -100 || n.sx > this.w + 100 || n.sy < -40 || n.sy > this.h + 40) continue;
-      const isHeart = n.zone === 'heart';
-      const big = n.isMain || isHeart;
+      const isHeart = n.zone === 'heart', isOrgan = n.zone === 'organ';
+      const big = n.isMain || isHeart || isOrgan;
       const fs = big ? 15 : clamp(10 + n.sr * 0.3, 11, 14);
       ctx.font = `${big ? 700 : 500} ${fs}px var(--font-interface, system-ui), system-ui, sans-serif`;
       const base = n.name.length > 42 ? n.name.slice(0, 40) + '…' : n.name;
       const text = isHeart ? '\u2665 ' + base : base;
       const w = ctx.measureText(text).width;
-      const y = n.sy + n.sr * (n.isMain ? 3.4 : isHeart ? 2.6 : 1.2) + 5;
+      const y = n.sy + n.sr * (n.isMain ? 3.4 : isHeart || isOrgan ? 2.6 : 1.2) + 5;
       const rect = [n.sx - w / 2 - 3, y - 2, n.sx + w / 2 + 3, y + fs + 2];
-      const forced = n.isMain || isHeart || (this.hover && this.hover.id === n.id);
+      const forced = n.isMain || isHeart || isOrgan || (this.hover && this.hover.id === n.id);
       if (!forced && placed.some((r) => !(rect[2] < r[0] || rect[0] > r[2] || rect[3] < r[1] || rect[1] > r[3]))) continue;
       placed.push(rect);
       const dim = focus && !focus.has(n.id) ? 0.35 : 1;
@@ -2476,6 +2919,16 @@ class BrainSettingTab extends obsidian.PluginSettingTab {
       slider('Heart rate (beats per minute)', '', 'heartRate', 30, 140, 1);
     }
 
+    heading('Body');
+    toggle('Rib cage', '12 pairs of ribs and the sternum. Once all 26 vertebrae have a note, new spine notes fill the ribs (68 spots), then the nerves.', 'showRibs');
+    toggle('Organs', 'Lungs, liver, stomach, kidneys and intestines, in white like the brain.', 'showOrgans');
+    if (s.showOrgans !== false) {
+      const cur = p.collectGraph().organIds;
+      const list = ORGANS.filter(([k]) => cur.has(k)).map(([k, nm]) => nm + ': ' + cur.get(k).replace(/\.md$/, '').split('/').pop()).join(' · ');
+      toggle('Organs hold notes', 'After the Main Note and the heart, your most important notes (each linked to at least 2 smaller notes) go into the lungs, liver, stomach, kidneys and intestines, in that order. To choose, put "brain: liver" (or lungs, left lung, stomach, kidneys, intestines) in a note\'s frontmatter.' + (list ? ' Now: ' + list + '.' : ''), 'organNotes');
+    }
+    toggle('Nervous system', 'Nerves to the heart, lungs and stomach, along the ribs, and out towards the arms and legs.', 'showNerves');
+
     heading('Spine');
     new obsidian.Setting(containerEl).setName('What goes down the spine').setDesc('Everything else fills the brain.')
       .addDropdown((d) => d.addOptions({ disconnected: 'Notes not linked to the Main Note', newest: 'The newest notes', folder: 'Notes in chosen folders', none: 'Nothing (all notes in the brain)' })
@@ -2491,7 +2944,7 @@ class BrainSettingTab extends obsidian.PluginSettingTab {
     heading('Hologram');
     new obsidian.Setting(containerEl).setName('Colour').addDropdown((d) => d.addOptions({ white: 'White / grey', silver: 'Cool silver', accent: 'My Obsidian accent colour' })
       .setValue(s.tint).onChange(async (v) => { s.tint = v; await save(); }));
-    slider('Detail', 'How many points make up the brain and spine (about 75,000 at 1). Lower it if the view feels slow.', 'detail', 0.3, 2.5, 0.1);
+    slider('Detail', 'How many points make up the hologram (about 250,000 at 1 with every body part on). Lower it if the view feels slow.', 'detail', 0.3, 2.5, 0.1);
     slider('Brightness', '', 'brightness', 0.3, 2.5, 0.05);
     slider('Glow', '', 'glow', 0, 2, 0.05);
     toggle('Auto-rotate', 'Slowly turns the brain when you are not touching it.', 'autoRotate');
@@ -2636,6 +3089,23 @@ class CerebraPlugin extends obsidian.Plugin {
     }
     return pickHeart(nodes, adj, mainId);
   }
+  resolveOrganPaths(nodes, adj, mainId, heartId) {
+    const s = this.settings;
+    if (s.showOrgans === false || s.organNotes === false) return new Map();
+    const fixed = new Map();
+    for (const id of nodes.keys()) {
+      if (id === mainId || id === heartId) continue;
+      const f = this.app.vault.getAbstractFileByPath(id);
+      const fm = f && (this.app.metadataCache.getFileCache(f) || {}).frontmatter;
+      if (!fm || fm.brain == null) continue;
+      let key = ORGAN_ALIASES[String(fm.brain).toLowerCase().trim()];
+      if (!key) continue;
+      if (fixed.has(key) && key === 'lungR') key = 'lungL';
+      if (fixed.has(key) && key === 'kidneyR') key = 'kidneyL';
+      if (!fixed.has(key)) fixed.set(key, id);
+    }
+    return pickOrgans(nodes, adj, mainId, heartId, fixed);
+  }
   setMainFromActive() {
     const f = this.app.workspace.getActiveFile();
     if (!f || f.extension !== 'md') { new obsidian.Notice('Open a note first, then press the star.'); return; }
@@ -2688,7 +3158,8 @@ class CerebraPlugin extends obsidian.Plugin {
       }
     }
     const mainId = this.resolveMainPath(nodes, adj);
-    return { nodes, adj, mainId, heartId: this.resolveHeartPath(nodes, adj, mainId) };
+    const heartId = this.resolveHeartPath(nodes, adj, mainId);
+    return { nodes, adj, mainId, heartId, organIds: this.resolveOrganPaths(nodes, adj, mainId, heartId) };
   }
 }
 
@@ -2698,5 +3169,6 @@ module.exports.BrainRenderer = HoloRenderer;
 module.exports.HoloRenderer = HoloRenderer;
 module.exports.Anatomy3D = Anatomy3D;
 module.exports.computeLayout3D = computeLayout3D;
-module.exports.DEFAULT_SETTINGS = DEFAULT_SETTINGS;
 module.exports.pickHeart = pickHeart;
+module.exports.pickOrgans = pickOrgans;
+module.exports.DEFAULT_SETTINGS = DEFAULT_SETTINGS;
