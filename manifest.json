@@ -1,9 +1,9 @@
 {
   "id": "cerebra",
   "name": "Cerebra",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "minAppVersion": "1.4.0",
-  "description": "View your vault as a rotating 3D hologram of a brain, spine, rib cage, arms, organs and beating heart, with your main note at the core and new notes growing down the spine.",
+  "description": "View your vault as a rotating 3D hologram of a full skeleton with a brain, organs and beating heart, with your main note at the core and new notes growing down the spine.",
   "author": "jakecamaj",
   "authorUrl": "https://github.com/jakecamaj",
   "isDesktopOnly": false

@@ -1,6 +1,6 @@
 # Cerebra
 
-**See your Obsidian vault as a rotating 3D hologram of a brain, spine, rib cage, arms, organs and a beating heart.**
+**See your Obsidian vault as a rotating 3D hologram of a brain, spine, rib cage, arms, legs, organs and a beating heart.**
 
 Your main note glows at the core of the brain. Notes linked to it fill the brain around it. Your second most important note lives in a beating heart, and the next ones in the lungs, liver, stomach, kidneys and intestines. Notes that aren't linked to the main note run down the spine, one vertebra per note, then along the ribs, so your skeleton grows as you write. Your hands hold what you are working on: the notes you opened and changed lately.
 
@@ -8,13 +8,14 @@ Your main note glows at the core of the brain. Notes linked to it fill the brain
 
 ## Features
 
-- **A real 3D anatomy hologram.** About 280,000 white points draw:
+- **A real 3D anatomy hologram.** About 358,000 white points draw:
   - the brain: both hemispheres with folds and grooves, the cerebellum and the brainstem
   - the spine: the spinal cord, all 26 vertebrae with discs and bony processes, and the spinal nerves
   - the rib cage: 12 pairs of ribs, their cartilages and the sternum
   - the arms: collarbones, shoulder blades, upper arms, forearms, wrists and hands with every finger bone
+  - the pelvis and legs: hip bones, thigh bones, kneecaps, shin bones (tibia and fibula) and feet with every toe bone
   - the organs: lungs with their airways, windpipe, diaphragm, liver, stomach, kidneys and intestines
-  - the nervous system: the vagus and phrenic nerves, the nerves under the ribs, the sympathetic chains, nerves down the arms into the hands, and nerves heading out to the legs
+  - the nervous system: the vagus and phrenic nerves, the nerves under the ribs, the sympathetic chains, nerves down the arms into the hands, and the femoral and sciatic nerves down the legs
   - Drag to rotate, scroll to zoom. It slowly turns by itself when you leave it alone.
 - **The Main Note at the core.** The note in the middle of the brain is chosen in this order:
   1. the note you pick in settings
@@ -41,7 +42,7 @@ Your main note glows at the core of the brain. Notes linked to it fill the brain
   - the vertebrae separate, with their discs floating in the gaps
   - the heart moves forward
   - the rib cage opens with its vertebrae and the organs float out around the body
-  - the arms pull away from the shoulders, bone by bone
+  - the arms pull away from the shoulders, bone by bone, and the legs from the hips
   - Press it again and everything comes back together.
 - **Synapse pulses.** Signals travel along your links, and the note they reach flashes.
 
@@ -86,7 +87,7 @@ Open **Settings → Community plugins → Browse**, search for **Cerebra**, inst
 - **Name:** what the plugin is called on its tab and status-bar button.
 - **Main Note** and **Heart Note:** which notes go there. Leave them empty to pick automatically.
 - **Heart:** show or hide the heart, heart and vein colours, heartbeat on/off, heart rate.
-- **Body:** show or hide the rib cage, the organs, the arms and the nervous system; whether organs and arms hold notes; how many notes each arm holds.
+- **Body:** show or hide the rib cage, the organs, the arms, the pelvis and legs, and the nervous system; whether organs and arms hold notes; how many notes each arm holds.
 - **Spine:**
   - which notes go down the spine: notes not linked to the main note, your newest notes, notes in chosen folders, or none
   - spine order: created, modified or name

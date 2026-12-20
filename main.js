@@ -51,6 +51,7 @@ const DEFAULT_SETTINGS = {
   organNotes: true,
   showNerves: true,
   showArms: true,
+  showLegs: true,
   armNotes: true,
   armCount: 8,
   labels: 'smart',
@@ -339,6 +340,7 @@ class Anatomy3D {
     this.buildRibs();
     this.buildOrgans();
     this.buildArms();
+    this.buildLegs();
   }
   /* ----- exploded view: where every part goes when the view is spread out ----- */
   buildExplode() {
@@ -628,9 +630,9 @@ class Anatomy3D {
     this.arms = [];
     for (const side of [-1, 1]) {
       const out = norm3([0, 0.35, side * 0.94]); // spread out: down and away from the body
-      const head = [t2.x - 95, t1.y + 60, side * 330];
-      const d1 = norm3([-0.12, 0.9, side * 0.42]), E = add3(head, mul3(d1, 440));
-      const d2 = norm3([-0.3, 0.82, side * 0.5]), W = add3(E, mul3(d2, 360));
+      const head = [t2.x - 95, t1.y + 60, side * 345];
+      const d1 = norm3([-0.12, 0.9, side * 0.42]), E = add3(head, mul3(d1, 500));
+      const d2 = norm3([-0.3, 0.82, side * 0.5]), W = add3(E, mul3(d2, 410));
       const dh = norm3([-0.25, 0.8, side * 0.55]);
       const thumbW = mul3(norm3([0, -dh[2], dh[1]]), side); // across the palm, towards the thumb
       const elbowW = mul3(norm3([0, -d2[2], d2[1]]), side);
@@ -643,36 +645,36 @@ class Anatomy3D {
       };
       // collarbone (S-shaped) and shoulder blade (a curved triangle on the back of the ribs)
       const sternal = [St.x(St.top + 6) + 8, St.top + 2, side * 26], acromion = [t1.x - 30, t1.y + 8, side * 335];
-      bone('collarbone', spline3([sternal, [lerp(sternal[0], acromion[0], 0.3) - 25, sternal[1] - 18, side * 120], [lerp(sternal[0], acromion[0], 0.7) + 10, acromion[1] - 12, side * 250], acromion], 8), 8, 50);
+      bone('collarbone', spline3([sternal, [lerp(sternal[0], acromion[0], 0.3) - 25, sternal[1] - 18, side * 120], [lerp(sternal[0], acromion[0], 0.7) + 10, acromion[1] - 12, side * 250], acromion], 8), 12, 50);
       const SA = [t2.x + 78, t1.y - 5, side * 95], IA = [t7.x + 92, t7.y + 5, side * 120], LA = [head[0] + 45, head[1] + 10, side * 300];
       const scap = { name: 'shoulder blade', tri: [SA, IA, LA], spine: [lerp3(SA, IA, 0.22), add3(acromion, [25, 8, -side * 10])], off: add3([0, shY, 0], [110, 0, side * 90]), dl: dl0 };
       // upper arm, forearm (radius on the thumb side, ulna on the little-finger side) and wrist
-      bone('upper arm (humerus)', [add3(head, mul3(d1, 18)), add3(E, mul3(d1, -22))], (f) => (f < 0.08 ? 22 : f > 0.9 ? 19 : 14), 150);
-      const ulna = bone('forearm (ulna)', [add3(add3(E, mul3(elbowW, -14)), [16, -18, 0]), add3(W, mul3(thumbW, -20))], (f) => lerp(11, 7, f), 270, null, 0.02);
-      const radius = bone('forearm (radius)', [add3(E, mul3(elbowW, 14)), add3(W, mul3(thumbW, 16))], (f) => lerp(8, 12, f), 270, null, 0.02);
-      const carpC = add3(W, mul3(dh, 30));
+      bone('upper arm (humerus)', [add3(head, mul3(d1, 18)), add3(E, mul3(d1, -22))], (f) => (f < 0.08 ? 30 : f > 0.9 ? 28 : 21), 150);
+      const ulna = bone('forearm (ulna)', [add3(add3(E, mul3(elbowW, -20)), [22, -24, 0]), add3(W, mul3(thumbW, -28))], (f) => lerp(16, 10, f), 270, null, 0.02);
+      const radius = bone('forearm (radius)', [add3(E, mul3(elbowW, 20)), add3(W, mul3(thumbW, 22))], (f) => lerp(11, 17, f), 270, null, 0.02);
+      const carpC = add3(W, mul3(dh, 42));
       const wrist = { name: 'wrist', blobs: [], off: add3([0, shY, 0], mul3(out, 360)), dl: dl0 + 0.04 };
-      for (const row of [-1, 1]) for (const k of [-1.5, -0.5, 0.5, 1.5]) wrist.blobs.push(add3(carpC, add3(mul3(thumbW, k * 15), mul3(dh, row * 11))));
+      for (const row of [-1, 1]) for (const k of [-1.5, -0.5, 0.5, 1.5]) wrist.blobs.push(add3(carpC, add3(mul3(thumbW, k * 21), mul3(dh, row * 15))));
       // hand: 5 metacarpals and the finger bones, curling slightly towards the palm
       const F = [ // name, across, spread, metacarpal, phalanges
-        ['thumb', 27, 0.8, 48, [36, 26]],
-        ['index finger', 16, 0.14, 80, [45, 28, 21]],
-        ['middle finger', 4, 0, 78, [49, 31, 22]],
-        ['ring finger', -9, -0.12, 73, [46, 29, 21]],
-        ['little finger', -20, -0.26, 66, [36, 23, 19]],
+        ['thumb', 36, 0.8, 65, [49, 35]],
+        ['index finger', 22, 0.14, 108, [61, 38, 28]],
+        ['middle finger', 5, 0, 105, [66, 42, 30]],
+        ['ring finger', -12, -0.12, 99, [62, 39, 28]],
+        ['little finger', -27, -0.26, 89, [49, 31, 26]],
       ];
       const fingers = [];
       F.forEach(([name, across, spread, mc, ph], fi) => {
         let dir = norm3(add3(dh, mul3(thumbW, spread)));
         if (fi === 0) dir = norm3(add3(dir, [-0.4, -0.1, 0]));
-        let p = add3(carpC, add3(mul3(thumbW, across), mul3(dh, fi === 0 ? 6 : 22)));
+        let p = add3(carpC, add3(mul3(thumbW, across), mul3(dh, fi === 0 ? 8 : 30)));
         const segs = [];
         const lens = [mc, ...ph];
         lens.forEach((L, k) => {
           const d = norm3(add3(dir, [-0.16 * k, 0, 0]));
           const q = add3(p, mul3(d, L));
           const lvl = 400 + k * 38;
-          const b = bone(k === 0 ? (fi === 0 ? 'thumb' : 'palm') : name, [p, q], k === 0 ? 5.5 : lerp(5, 3.4, k / 3), lvl, mul3(d, 25 * k), 0.05 + k * 0.015);
+          const b = bone(k === 0 ? (fi === 0 ? 'thumb' : 'palm') : name, [p, q], k === 0 ? 8.5 : lerp(7.5, 5, k / 3), lvl, mul3(d, 25 * k), 0.05 + k * 0.015);
           b.finger = fi; b.k = k;
           segs.push(b);
           p = add3(q, mul3(d, 4));
@@ -688,7 +690,7 @@ class Anatomy3D {
       for (const fi of order) put(mid(fingers[fi][1]), fingers[fi][1]);
       for (const fi of [1, 2, 3, 4]) put(mid(fingers[fi][2]), fingers[fi][2]);
       for (const fi of order) put(mid(fingers[fi][fingers[fi].length - 1], 0.6), fingers[fi][fingers[fi].length - 1]);
-      put(add3(carpC, mul3(thumbW, 12)), wrist); put(add3(carpC, mul3(thumbW, -12)), wrist);
+      put(add3(carpC, mul3(thumbW, 17)), wrist); put(add3(carpC, mul3(thumbW, -17)), wrist);
       put(mid(radius, 0.75), radius); put(mid(ulna, 0.45), ulna);
       put(mid(radius, 0.3), radius); put(mid(ulna, 0.8), ulna);
       const hum = bones.find((b) => b.name.startsWith('upper arm'));
@@ -710,16 +712,16 @@ class Anatomy3D {
         const dens = b.pts.length > 2 ? 1.8 : 0.5 + rf(0.5) * 0.28;
         this.tubeCloud(b.pts, dens * D, rf, (f, u) => (Math.abs(u) > 0.8 ? 0.62 : 0.24) + (f < 0.06 || f > 0.94 ? 0.25 : 0), add, rand);
         if (b.name.startsWith('upper arm')) { // humeral head and the knobs at the elbow
-          blob(arm.head, 32, 900 * D, 0.24);
+          blob(arm.head, 44, 1500 * D, 0.24);
           const E = add3(arm.E, mul3(arm.d1, -12));
-          blob(add3(E, mul3(arm.thumbW, 22)), 13, 260 * D, 0.3);
-          blob(add3(E, mul3(arm.thumbW, -24)), 14, 260 * D, 0.3);
+          blob(add3(E, mul3(arm.thumbW, 32)), 20, 450 * D, 0.3);
+          blob(add3(E, mul3(arm.thumbW, -34)), 21, 450 * D, 0.3);
         }
-        if (b.name === 'forearm (ulna)') blob(b.pts[0], 12, 260 * D, 0.32); // olecranon
-        if (b.finger != null) blob(b.pts[0], b.k === 0 ? 7 : 5, 60 * D, 0.45); // knuckle joints
+        if (b.name === 'forearm (ulna)') blob(b.pts[0], 17, 400 * D, 0.32); // olecranon
+        if (b.finger != null) blob(b.pts[0], b.k === 0 ? 10 : 7.5, 100 * D, 0.45); // knuckle joints
       }
       setG(() => arm.wrist.off, arm.wrist.dl);
-      for (const c of arm.wrist.blobs) blob(c, 9, 120 * D, 0.32);
+      for (const c of arm.wrist.blobs) blob(c, 13, 200 * D, 0.32);
       // shoulder blade: a thin triangle with bright borders, its spine and the socket for the arm
       const S = arm.scap, [P, Q, R] = S.tri;
       setG(() => S.off, S.dl);
@@ -734,8 +736,97 @@ class Anatomy3D {
       blob(R, 16, 220 * D, 0.3);
     }
   }
+  /* ----- pelvis and legs: hip bones, thigh bones, kneecaps, shin bones and feet (standing) ----- */
+  buildLegs() {
+    const V = this.vertebrae, T = (l) => V.find((x) => x.label === l);
+    const l4 = T('L4'), l5 = T('L5'), S = T('S');
+    const shS = this.spineShift(S.s)[1], dl0 = this.spineDelay(S.s) + 0.02;
+    this.legs = [];
+    for (const side of [-1, 1]) {
+      const A = [l5.x - 135, S.y + 85, side * 180]; // hip socket
+      const K = [A[0] - 20, A[1] + 640, side * 115]; // knee: thighs angle in towards the knees
+      const Ank = [K[0] + 5, K[1] + 540, side * 125];
+      const floor = Ank[1] + 95;
+      const parts = [];
+      const part = (name, off, dl) => { const p = { name, off, dl: dl0 + dl, tubes: [], blobs: [] }; parts.push(p); return p; };
+      const tube = (p, pts, r, b) => p.tubes.push({ pts, r, b: b || 0.55 });
+      const blob = (p, c, r, n, b) => p.blobs.push({ c, r: Array.isArray(r) ? r : [r, r, r], n, b: b || 0.28 });
+      // hip bone: a wide curved wing (ilium), the socket, and the pubic and ischial loops meeting at the front
+      const hip = part('hip bone', [0, shS, side * 80], 0);
+      hip.wing = [[S.x + 15, l4.y - 10, side * 100], [A[0] - 120, l5.y + 20, side * 300], [S.x - 10, S.y + 45, side * 90], [A[0] + 5, A[1] - 50, side * 205]];
+      hip.socket = A;
+      tube(hip, [[A[0] - 40, A[1] + 25, side * 160], [A[0] - 120, A[1] + 45, side * 16]], 15);
+      tube(hip, spline3([[A[0] + 25, A[1] + 40, side * 180], [A[0] + 55, A[1] + 130, side * 135], [A[0] - 25, A[1] + 140, side * 75], [A[0] - 115, A[1] + 85, side * 18]], 8), 14);
+      blob(hip, [A[0] - 122, A[1] + 65, side * 10], [14, 30, 8], 260, 0.35);
+      // thigh bone: big head in the socket, neck, trochanters, a thick bowed shaft and two wide knobs at the knee
+      const fem = part('thigh bone (femur)', [0, shS + 110, side * 150], 0.03);
+      blob(fem, A, 40, 1400, 0.26);
+      tube(fem, [A, [A[0] + 8, A[1] + 40, side * 235]], 22);
+      blob(fem, [A[0] + 20, A[1] + 15, side * 255], [26, 38, 24], 600);
+      blob(fem, [A[0] + 22, A[1] + 100, side * 195], 15, 200);
+      tube(fem, spline3([[A[0] + 8, A[1] + 60, side * 228], [A[0] - 22, A[1] + 340, side * 175], [K[0], K[1] - 45, side * 122]], 8), (f) => (f > 0.85 ? lerp(26, 36, (f - 0.85) / 0.15) : 26));
+      for (const dz of [-34, 34]) blob(fem, [K[0] + 8, K[1] - 12, K[2] + dz], [32, 30, 28], 700);
+      const pat = part('kneecap', [-130, shS + 170, side * 165], 0.05);
+      blob(pat, [K[0] - 55, K[1] - 15, K[2]], [12, 34, 30], 500, 0.42);
+      // shin: a thick tibia with a wide top and a thinner fibula on the outside
+      const tib = part('shin bone (tibia)', [0, shS + 240, side * 185], 0.06);
+      blob(tib, [K[0], K[1] + 36, K[2]], [38, 14, 52], 800, 0.3);
+      blob(tib, [K[0] - 30, K[1] + 80, K[2]], 13, 150);
+      tube(tib, spline3([[K[0], K[1] + 42, K[2]], [K[0] - 12, K[1] + 280, K[2] - side * 2], [Ank[0] - 4, Ank[1] - 28, Ank[2] - side * 8]], 6), (f) => (f < 0.1 ? lerp(32, 24, f / 0.1) : f > 0.9 ? lerp(19, 26, (f - 0.9) / 0.1) : lerp(24, 19, f)));
+      blob(tib, [Ank[0], Ank[1] + 6, Ank[2] - side * 32], 14, 180);
+      tube(tib, [[K[0] + 22, K[1] + 62, K[2] + side * 58], [Ank[0] + 16, Ank[1] + 6, Ank[2] + side * 50]], 10);
+      blob(tib, [K[0] + 22, K[1] + 58, K[2] + side * 58], 15, 180);
+      blob(tib, [Ank[0] + 16, Ank[1] + 10, Ank[2] + side * 50], 15, 180);
+      // foot: ankle bone, a big heel, midfoot, 5 metatarsals and the toes
+      const ft = part('foot', [-40, shS + 340, side * 205], 0.08);
+      blob(ft, [Ank[0], Ank[1] + 40, Ank[2]], [36, 22, 28], 600);
+      blob(ft, [Ank[0] + 62, Ank[1] + 78, Ank[2]], [60, 30, 28], 900);
+      for (const dz of [-24, 0, 24]) blob(ft, [Ank[0] - 62, Ank[1] + 58, Ank[2] - side * dz], [20, 16, 13], 160);
+      blob(ft, [Ank[0] - 48, Ank[1] + 74, Ank[2] + side * 38], [22, 16, 15], 180);
+      for (let i = 0; i < 5; i++) {
+        const base = [Ank[0] - 88, Ank[1] + 68 + i * 4, Ank[2] + side * (-32 + i * 17)];
+        const end = [Ank[0] - 265 + i * 18, floor - 16, Ank[2] + side * (-40 + i * 22)];
+        tube(ft, [base, end], i === 0 ? 12 : 8);
+        let p = add3(end, [-6, 0, 0]);
+        for (const L of i === 0 ? [52, 40] : [40, 24, 18]) {
+          const q = add3(p, [-L, 5, 0]);
+          tube(ft, [p, q], i === 0 ? 10 : 6);
+          p = add3(q, [-4, 0, 0]);
+        }
+      }
+      this.legs.push({ side, A, K, Ank, floor, parts, shS, dl0 });
+    }
+    this.legBottom = this.legs[0].floor;
+    this.legShift = shS;
+  }
+  /** Point cloud for the pelvis and both legs. */
+  buildLegCloud(add, setG, rand, D) {
+    const randDir = () => { const uz = rand() * 2 - 1, ph = rand() * TAU, r = Math.sqrt(1 - uz * uz); return [r * Math.cos(ph), r * Math.sin(ph), uz]; };
+    for (const leg of this.legs) {
+      const side = leg.side;
+      for (const p of leg.parts) {
+        setG(() => p.off, p.dl);
+        for (const t of p.tubes) {
+          const rf = typeof t.r === 'function' ? t.r : () => t.r;
+          this.tubeCloud(t.pts, (0.5 + rf(0.5) * 0.28) * D, rf, (f, u) => (Math.abs(u) > 0.8 ? t.b + 0.07 : 0.22) + (f < 0.05 || f > 0.95 ? 0.2 : 0), add, rand);
+        }
+        for (const b of p.blobs) for (let i = 0; i < b.n * D; i++) { const [x, y, z] = randDir(); add(b.c[0] + x * b.r[0], b.c[1] + y * b.r[1], b.c[2] + z * b.r[2], b.b); }
+        if (p.wing) { // the ilium: a bent four-corner sheet with a bright crest
+          const [P00, P10, P01, P11] = p.wing;
+          for (let i = 0; i < 6500 * D; i++) {
+            const u = rand(), v = rand();
+            const q = lerp3(lerp3(P00, P10, u), lerp3(P01, P11, u), v);
+            const edge = u < 0.04 || u > 0.96 || v < 0.05;
+            add(q[0] + (rand() - 0.5) * 6, q[1] - 45 * Math.sin(Math.PI * u) * (1 - v), q[2] + side * 40 * Math.sin(Math.PI * u) * Math.sin(Math.PI * v), v < 0.05 ? 0.6 : edge ? 0.45 : 0.11);
+          }
+          const A = p.socket; // rim of the hip socket, facing outwards
+          for (let i = 0; i < 900 * D; i++) { const a = rand() * TAU, rr = 46 + rand() * 5; add(A[0] + Math.cos(a) * rr, A[1] + Math.sin(a) * rr, A[2] + side * (6 + rand() * 6), 0.45); }
+        }
+      }
+    }
+  }
   /** Peripheral nervous system: sympathetic chains, vagus and phrenic nerves, intercostal nerves, plexuses. */
-  buildNerveCloud(add, setG, rand, D, ribs, arms) {
+  buildNerveCloud(add, setG, rand, D, ribs, arms, legs) {
     const randDir = () => { const uz = rand() * 2 - 1, ph = rand() * TAU, r = Math.sqrt(1 - uz * uz); return [r * Math.cos(ph), r * Math.sin(ph), uz]; };
     const Tv = (l) => this.vertebrae.find((x) => x.label === l);
     const sp = (s, ant, z) => { const q = this.spineAt(s); return [q.x + q.ax * ant, q.y + q.ay * ant, z]; };
@@ -795,10 +886,17 @@ class Anatomy3D {
       } else nerve([trunk, [trunk[0] + 10, trunk[1] + 60, side * 250], [trunk[0] + 20, trunk[1] + 160, side * 320], [trunk[0] + 25, trunk[1] + 300, side * 350]], 1.2, (f) => 3 * (1 - f * 0.5), (f) => 0.34 * (1 - f));
       const J = [l4.x - 50, l4.y + 90, side * 95];
       for (const lab of ['L2', 'L3', 'L4']) { const v = Tv(lab); nerve([[v.x + 5, v.y + 15, side * 55], J], 0.8, 2, 0.28); }
-      nerve([J, [J[0] - 60, J[1] + 110, side * 118], [J[0] - 70, J[1] + 220, side * 125]], 1.1, 2.5, (f) => 0.3 * (1 - f));
+      const leg = legs && this.legs && this.legs.find((l) => l.side === side);
+      if (leg) setG((x, y, z) => { if (y < leg.A[1]) return spineSide(0.3)(x, y, z); const t = clamp((y - leg.A[1]) / (leg.floor - leg.A[1]), 0, 1); return [0, leg.shS + 290 * t, side * (70 + 110 * t)]; }, (x, y) => (y < leg.A[1] ? spineDl(x, y) : leg.dl0));
+      if (leg) nerve([J, [leg.A[0] - 45, leg.A[1] + 10, side * 150], [leg.A[0] - 55, leg.A[1] + 200, side * 160], [leg.A[0] - 50, leg.A[1] + 330, side * 150]], 1.1, 2.5, (f) => 0.3 * (1 - f)); // femoral
+      else nerve([J, [J[0] - 60, J[1] + 110, side * 118], [J[0] - 70, J[1] + 220, side * 125]], 1.1, 2.5, (f) => 0.3 * (1 - f));
       const J2 = [S.x + 10, S.y + 10, side * 85];
       for (const lab of ['L4', 'L5']) { const v = Tv(lab); nerve([[v.x + 5, v.y + 15, side * 55], J2], 0.8, 2.4, 0.3); }
-      nerve([J2, [S.x + 20, S.y + 110, side * 110], [S.x + 10, S.y + 220, side * 120]], 1.4, 3.5, (f) => 0.36 * (1 - f));
+      if (leg) { // sciatic nerve down the back of the thigh, then the tibial nerve to the sole
+        const { A, K, Ank, floor } = leg;
+        nerve([J2, [A[0] + 60, A[1] + 40, side * 140], [K[0] + 40, K[1] - 250, side * 135], [K[0] + 35, K[1], side * 120], [Ank[0] + 25, Ank[1] - 20, side * 120], [Ank[0] - 120, floor - 15, side * 120]], 1.2, (f) => 3.5 * (1 - f * 0.6), (f) => 0.36 * (1 - f * 0.7));
+        setG(spineSide(0.3), spineDl);
+      } else nerve([J2, [S.x + 20, S.y + 110, side * 110], [S.x + 10, S.y + 220, side * 120]], 1.4, 3.5, (f) => 0.36 * (1 - f));
     }
   }
   heartR(t) { return 116 * Math.pow(Math.max(0, Math.sin(Math.PI * (0.16 + 0.84 * t))), 0.75) * (1 - 0.2 * t); }
@@ -1257,7 +1355,8 @@ class Anatomy3D {
     }
     if (o.organs !== false && this.organs) this.buildOrganCloud(add, setG, rand, D);
     if (o.arms !== false && this.arms) this.buildArmCloud(add, setG, rand, D);
-    if (o.nerves !== false) this.buildNerveCloud(add, setG, rand, D, o.ribs !== false, o.arms !== false);
+    if (o.legs !== false && this.legs) this.buildLegCloud(add, setG, rand, D);
+    if (o.nerves !== false) this.buildNerveCloud(add, setG, rand, D, o.ribs !== false, o.arms !== false, o.legs !== false);
     return { pos: new Float32Array(P), b: new Float32Array(B), off: new Float32Array(O), dl: new Float32Array(DLs), n: B.length };
   }
   addVertebra(v, add, rand, D, setG) {
@@ -1720,8 +1819,8 @@ class HoloRenderer {
     this.veinRGB = parseColor(s.veinColor || DEFAULT_SETTINGS.veinColor);
     this.sprites.clear();
     this.buildLut();
-    const opts = { ribs: s.showRibs !== false, organs: s.showOrgans !== false, nerves: s.showNerves !== false, arms: s.showArms !== false };
-    const ck = [s.detail, opts.ribs, opts.organs, opts.nerves, opts.arms].join('|');
+    const opts = { ribs: s.showRibs !== false, organs: s.showOrgans !== false, nerves: s.showNerves !== false, arms: s.showArms !== false, legs: s.showLegs !== false };
+    const ck = [s.detail, opts.ribs, opts.organs, opts.nerves, opts.arms, opts.legs].join('|');
     if (this.cloudKey !== ck) {
       this.cloud = this.A.buildCloud(s.detail, opts);
       this.cloudKey = ck;
@@ -1994,7 +2093,8 @@ class HoloRenderer {
     const top = -380 - 300 * ex, bottom = A.stemBottom[1] + A.spineLength + 30 + legs + ex * (A.exSpineBase + A.vertebrae.length * A.exGap);
     const e = ext(() => true);
     const armLow = this.cloudOpts && this.cloudOpts.arms && A.armBottom ? A.armBottom + 120 + ex * (A.arms[0].shY + 300) : -Infinity;
-    const top2 = Math.min(top, e.y0 - 50), bottom2 = Math.max(bottom, e.y1 + 50, armLow);
+    const legLow = this.cloudOpts && this.cloudOpts.legs && A.legBottom ? A.legBottom + 60 + ex * (A.legShift + 320) : -Infinity;
+    const top2 = Math.min(top, e.y0 - 50), bottom2 = Math.max(bottom, e.y1 + 50, armLow, legLow);
     const halfH = (bottom2 - top2) / 2;
     const arms = this.cloudOpts && this.cloudOpts.arms && A.armReach ? A.armReach + 80 + 420 * ex : 0;
     const halfW = Math.max(560 + 560 * ex + extraX * 0.5, e.r + 60, arms);
@@ -2861,6 +2961,11 @@ class HoloRenderer {
       const rib = A.ribs.find((r) => r.k === 8 && r.side > 0), p = rib.bone[Math.round(rib.bone.length * 0.55)];
       items.push(['RIBS', p[0] - 30, p[1] + 20, p[2] + 40, mul3(rib.off(p), this.exK(rib.dl))]);
     }
+    if (co.legs && A.legs) {
+      const L = A.legs.find((l) => l.side > 0), hip = L.parts[0], tib = L.parts[3];
+      items.push(['PELVIS', L.A[0] - 130, L.A[1] - 90, 290, mul3(hip.off, this.exK(hip.dl))]);
+      items.push(['LEGS', L.K[0] - 70, L.K[1] + 120, 230, mul3(tib.off, this.exK(tib.dl))]);
+    }
     if (co.arms && A.arms) {
       const notes = this.s.armNotes !== false;
       for (const arm of A.arms) items.push([notes ? (arm.side < 0 ? 'RIGHT ARM · OPENED' : 'LEFT ARM · CHANGED') : 'ARM', arm.label[0], arm.label[1], arm.label[2], mul3(add3([0, arm.shY, 0], mul3(arm.out, 440)), this.exK(arm.dl0 + 0.1))]);
@@ -3104,7 +3209,8 @@ class BrainSettingTab extends obsidian.PluginSettingTab {
       toggle('Arms hold notes', 'Right arm: the notes you opened lately. Left arm: the notes you changed lately. The newest sit in the hand, then the wrist, forearm and upper arm.', 'armNotes');
       if (s.armNotes !== false) slider('Notes on each arm', 'How many recent notes each arm holds (up to 28).', 'armCount', 1, 28, 1);
     }
-    toggle('Nervous system', 'Nerves to the heart, lungs and stomach, along the ribs, and down the arms towards the hands and legs.', 'showNerves');
+    toggle('Pelvis and legs', 'Hip bones, thigh bones, kneecaps, shin bones and feet.', 'showLegs');
+    toggle('Nervous system', 'Nerves to the heart, lungs and stomach, along the ribs, and down the arms and legs.', 'showNerves');
 
     heading('Spine');
     new obsidian.Setting(containerEl).setName('What goes down the spine').setDesc('Everything else fills the brain.')
