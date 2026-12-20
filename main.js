@@ -50,6 +50,9 @@ const DEFAULT_SETTINGS = {
   showOrgans: true,
   organNotes: true,
   showNerves: true,
+  showArms: true,
+  armNotes: true,
+  armCount: 8,
   labels: 'smart',
   nodeScale: 1,
   pulses: true,
@@ -268,12 +271,26 @@ function pickOrgans(nodes, adj, mainId, heartId, fixed) {
   }
   return out;
 }
+/**
+ * Notes for the arms. Right arm: notes you opened lately (Obsidian's recent files, newest first).
+ * Left arm: notes you changed lately (edited at least a minute after they were made), newest first.
+ */
+function pickArms(nodes, recentOpen, taken, count) {
+  const used = new Set(taken), right = [], left = [];
+  for (const id of recentOpen || []) {
+    if (right.length >= count) break;
+    if (nodes.has(id) && !used.has(id)) { right.push(id); used.add(id); }
+  }
+  const changed = [...nodes.values()].filter((n) => !used.has(n.id) && n.mtime - n.ctime > 60000).sort((a, b) => b.mtime - a.mtime);
+  for (const n of changed) { if (left.length >= count) break; left.push(n.id); }
+  return { right, left };
+}
 const rgbaStr = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${clamp(a, 0, 1).toFixed(3)})`;
 
 const REGION_NAMES = {
   core: 'Core (Main Note)', frontal: 'Frontal lobe', parietal: 'Parietal lobe', temporal: 'Temporal lobe',
   occipital: 'Occipital lobe', cerebellum: 'Cerebellum', spine: 'Spinal cord', nerve: 'Spinal nerve', heart: 'Heart',
-  rib: 'Rib cage', ...ORGAN_NAMES,
+  rib: 'Rib cage', arm: 'Arm', ...ORGAN_NAMES,
 };
 
 /* ------------------------------------------------------------------ anatomy */
@@ -321,6 +338,7 @@ class Anatomy3D {
     this.buildHeartFrame();
     this.buildRibs();
     this.buildOrgans();
+    this.buildArms();
   }
   /* ----- exploded view: where every part goes when the view is spread out ----- */
   buildExplode() {
@@ -601,8 +619,123 @@ class Anatomy3D {
     }
     this.tubeCloud(gut, 1.6 * D, () => 10, () => 0.1 + rand() * 0.04, add, rand);
   }
+  /* ----- arms: collarbone, shoulder blade, upper arm, forearm, wrist and hand, in a relaxed A-pose ----- */
+  buildArms() {
+    const V = this.vertebrae, T = (l) => V.find((x) => x.label === l);
+    const t1 = T('T1'), t2 = T('T2'), t7 = T('T7');
+    const shY = this.spineShift(t2.s)[1], dl0 = this.spineDelay(t2.s) + 0.02;
+    const St = this.sternum;
+    this.arms = [];
+    for (const side of [-1, 1]) {
+      const out = norm3([0, 0.35, side * 0.94]); // spread out: down and away from the body
+      const head = [t2.x - 95, t1.y + 60, side * 330];
+      const d1 = norm3([-0.12, 0.9, side * 0.42]), E = add3(head, mul3(d1, 440));
+      const d2 = norm3([-0.3, 0.82, side * 0.5]), W = add3(E, mul3(d2, 360));
+      const dh = norm3([-0.25, 0.8, side * 0.55]);
+      const thumbW = mul3(norm3([0, -dh[2], dh[1]]), side); // across the palm, towards the thumb
+      const elbowW = mul3(norm3([0, -d2[2], d2[1]]), side);
+      const bones = [];
+      const bone = (name, pts, r, level, extra, dl) => {
+        const off = add3([0, shY, 0], add3(mul3(out, level), extra || [0, 0, 0]));
+        const b = { name, pts, r, off, dl: dl0 + (dl || 0) };
+        bones.push(b);
+        return b;
+      };
+      // collarbone (S-shaped) and shoulder blade (a curved triangle on the back of the ribs)
+      const sternal = [St.x(St.top + 6) + 8, St.top + 2, side * 26], acromion = [t1.x - 30, t1.y + 8, side * 335];
+      bone('collarbone', spline3([sternal, [lerp(sternal[0], acromion[0], 0.3) - 25, sternal[1] - 18, side * 120], [lerp(sternal[0], acromion[0], 0.7) + 10, acromion[1] - 12, side * 250], acromion], 8), 8, 50);
+      const SA = [t2.x + 78, t1.y - 5, side * 95], IA = [t7.x + 92, t7.y + 5, side * 120], LA = [head[0] + 45, head[1] + 10, side * 300];
+      const scap = { name: 'shoulder blade', tri: [SA, IA, LA], spine: [lerp3(SA, IA, 0.22), add3(acromion, [25, 8, -side * 10])], off: add3([0, shY, 0], [110, 0, side * 90]), dl: dl0 };
+      // upper arm, forearm (radius on the thumb side, ulna on the little-finger side) and wrist
+      bone('upper arm (humerus)', [add3(head, mul3(d1, 18)), add3(E, mul3(d1, -22))], (f) => (f < 0.08 ? 22 : f > 0.9 ? 19 : 14), 150);
+      const ulna = bone('forearm (ulna)', [add3(add3(E, mul3(elbowW, -14)), [16, -18, 0]), add3(W, mul3(thumbW, -20))], (f) => lerp(11, 7, f), 270, null, 0.02);
+      const radius = bone('forearm (radius)', [add3(E, mul3(elbowW, 14)), add3(W, mul3(thumbW, 16))], (f) => lerp(8, 12, f), 270, null, 0.02);
+      const carpC = add3(W, mul3(dh, 30));
+      const wrist = { name: 'wrist', blobs: [], off: add3([0, shY, 0], mul3(out, 360)), dl: dl0 + 0.04 };
+      for (const row of [-1, 1]) for (const k of [-1.5, -0.5, 0.5, 1.5]) wrist.blobs.push(add3(carpC, add3(mul3(thumbW, k * 15), mul3(dh, row * 11))));
+      // hand: 5 metacarpals and the finger bones, curling slightly towards the palm
+      const F = [ // name, across, spread, metacarpal, phalanges
+        ['thumb', 27, 0.8, 48, [36, 26]],
+        ['index finger', 16, 0.14, 80, [45, 28, 21]],
+        ['middle finger', 4, 0, 78, [49, 31, 22]],
+        ['ring finger', -9, -0.12, 73, [46, 29, 21]],
+        ['little finger', -20, -0.26, 66, [36, 23, 19]],
+      ];
+      const fingers = [];
+      F.forEach(([name, across, spread, mc, ph], fi) => {
+        let dir = norm3(add3(dh, mul3(thumbW, spread)));
+        if (fi === 0) dir = norm3(add3(dir, [-0.4, -0.1, 0]));
+        let p = add3(carpC, add3(mul3(thumbW, across), mul3(dh, fi === 0 ? 6 : 22)));
+        const segs = [];
+        const lens = [mc, ...ph];
+        lens.forEach((L, k) => {
+          const d = norm3(add3(dir, [-0.16 * k, 0, 0]));
+          const q = add3(p, mul3(d, L));
+          const lvl = 400 + k * 38;
+          const b = bone(k === 0 ? (fi === 0 ? 'thumb' : 'palm') : name, [p, q], k === 0 ? 5.5 : lerp(5, 3.4, k / 3), lvl, mul3(d, 25 * k), 0.05 + k * 0.015);
+          b.finger = fi; b.k = k;
+          segs.push(b);
+          p = add3(q, mul3(d, 4));
+        });
+        fingers.push(segs);
+      });
+      // spots for notes, hand first: the knuckles, then each finger bone, then wrist, forearm and upper arm
+      const mid = (b, f) => { const cum = polyCum(b.pts); return polyAt(b.pts, cum, cum[cum.length - 1] * (f == null ? 0.5 : f)).p; };
+      const slots = [];
+      const put = (p, b) => slots.push({ p, off: b.off, dl: b.dl, bone: b.name });
+      const order = [1, 2, 3, 4, 0];
+      for (const fi of order) put(mid(fingers[fi][0], 0.55), fingers[fi][0]);
+      for (const fi of order) put(mid(fingers[fi][1]), fingers[fi][1]);
+      for (const fi of [1, 2, 3, 4]) put(mid(fingers[fi][2]), fingers[fi][2]);
+      for (const fi of order) put(mid(fingers[fi][fingers[fi].length - 1], 0.6), fingers[fi][fingers[fi].length - 1]);
+      put(add3(carpC, mul3(thumbW, 12)), wrist); put(add3(carpC, mul3(thumbW, -12)), wrist);
+      put(mid(radius, 0.75), radius); put(mid(ulna, 0.45), ulna);
+      put(mid(radius, 0.3), radius); put(mid(ulna, 0.8), ulna);
+      const hum = bones.find((b) => b.name.startsWith('upper arm'));
+      for (const f of [0.78, 0.5, 0.22]) put(mid(hum, f), hum);
+      const tip = fingers[2][3].pts[1];
+      this.arms.push({ side, head, E, W, dh, thumbW, d1, d2, bones, scap, wrist, slots, out, shY, dl0, tip, label: add3(tip, [0, 60, side * 40]) });
+    }
+    this.armBottom = Math.max(...this.arms.map((a) => a.tip[1]));
+    this.armReach = Math.max(...this.arms.map((a) => Math.max(...a.bones.map((b) => Math.abs(b.pts[b.pts.length - 1][2])))));
+  }
+  /** Point cloud for both arms. */
+  buildArmCloud(add, setG, rand, D) {
+    const randDir = () => { const uz = rand() * 2 - 1, ph = rand() * TAU, r = Math.sqrt(1 - uz * uz); return [r * Math.cos(ph), r * Math.sin(ph), uz]; };
+    const blob = (c, r, n, b) => { for (let i = 0; i < n; i++) { const [a, bb, cc] = randDir(); add(c[0] + a * r, c[1] + bb * r, c[2] + cc * r, b); } };
+    for (const arm of this.arms) {
+      for (const b of arm.bones) {
+        setG(() => b.off, b.dl);
+        const rf = typeof b.r === 'function' ? b.r : () => b.r;
+        const dens = b.pts.length > 2 ? 1.8 : 0.5 + rf(0.5) * 0.28;
+        this.tubeCloud(b.pts, dens * D, rf, (f, u) => (Math.abs(u) > 0.8 ? 0.62 : 0.24) + (f < 0.06 || f > 0.94 ? 0.25 : 0), add, rand);
+        if (b.name.startsWith('upper arm')) { // humeral head and the knobs at the elbow
+          blob(arm.head, 32, 900 * D, 0.24);
+          const E = add3(arm.E, mul3(arm.d1, -12));
+          blob(add3(E, mul3(arm.thumbW, 22)), 13, 260 * D, 0.3);
+          blob(add3(E, mul3(arm.thumbW, -24)), 14, 260 * D, 0.3);
+        }
+        if (b.name === 'forearm (ulna)') blob(b.pts[0], 12, 260 * D, 0.32); // olecranon
+        if (b.finger != null) blob(b.pts[0], b.k === 0 ? 7 : 5, 60 * D, 0.45); // knuckle joints
+      }
+      setG(() => arm.wrist.off, arm.wrist.dl);
+      for (const c of arm.wrist.blobs) blob(c, 9, 120 * D, 0.32);
+      // shoulder blade: a thin triangle with bright borders, its spine and the socket for the arm
+      const S = arm.scap, [P, Q, R] = S.tri;
+      setG(() => S.off, S.dl);
+      for (let i = 0; i < 2600 * D; i++) {
+        let a = rand(), b = rand();
+        if (a + b > 1) { a = 1 - a; b = 1 - b; }
+        const p = add3(P, add3(mul3(sub3(Q, P), a), mul3(sub3(R, P), b)));
+        const c = 1 - a - b, edge = Math.min(a, b, c) < 0.035;
+        add(p[0] + 18 * Math.sin(Math.PI * Math.min(1, (a + b) * 1.1)) + (rand() - 0.5) * 3, p[1], p[2], edge ? 0.5 : 0.1);
+      }
+      this.tubeCloud(S.spine, 1.4 * D, () => 6, (f, u) => (Math.abs(u) > 0.7 ? 0.5 : 0.22), add, rand);
+      blob(R, 16, 220 * D, 0.3);
+    }
+  }
   /** Peripheral nervous system: sympathetic chains, vagus and phrenic nerves, intercostal nerves, plexuses. */
-  buildNerveCloud(add, setG, rand, D, ribs) {
+  buildNerveCloud(add, setG, rand, D, ribs, arms) {
     const randDir = () => { const uz = rand() * 2 - 1, ph = rand() * TAU, r = Math.sqrt(1 - uz * uz); return [r * Math.cos(ph), r * Math.sin(ph), uz]; };
     const Tv = (l) => this.vertebrae.find((x) => x.label === l);
     const sp = (s, ant, z) => { const q = this.spineAt(s); return [q.x + q.ax * ant, q.y + q.ay * ant, z]; };
@@ -650,7 +783,16 @@ class Anatomy3D {
         const v = Tv(lab);
         nerve([[v.x + 5, v.y + 10, side * 60], [lerp(v.x, trunk[0], 0.5), lerp(v.y, trunk[1], 0.5), side * 110], trunk], 0.8, 2, 0.3);
       }
-      nerve([trunk, [trunk[0] + 10, trunk[1] + 60, side * 250], [trunk[0] + 20, trunk[1] + 160, side * 320], [trunk[0] + 25, trunk[1] + 300, side * 350]], 1.2, (f) => 3 * (1 - f * 0.5), (f) => 0.34 * (1 - f));
+      const arm = arms && this.arms && this.arms.find((a) => a.side === side);
+      if (arm) { // median, ulnar and radial nerves run down the arm into the hand
+        setG((x, y) => add3([0, arm.shY, 0], mul3(arm.out, 400 * clamp((y - arm.head[1]) / (arm.tip[1] - arm.head[1]), 0, 1))), arm.dl0);
+        const ax = add3(arm.head, [-20, 70, -side * 30]);
+        for (const [k, sh] of [[0, 0], [1, -1], [-1, 1]]) {
+          const along = (P, d, w) => add3(P, add3(mul3(w, sh * 16), [-12 - k * 4, 0, 0]));
+          nerve([trunk, ax, along(lerp3(arm.head, arm.E, 0.5), arm.d1, arm.thumbW), along(arm.E, arm.d2, arm.thumbW), along(lerp3(arm.E, arm.W, 0.5), arm.d2, arm.thumbW), along(arm.W, arm.dh, arm.thumbW), add3(arm.W, add3(mul3(arm.dh, 90), mul3(arm.thumbW, sh * 22)))], 1.1, (f) => 2.6 * (1 - f * 0.5), (f) => 0.3 * (1 - f * 0.6));
+        }
+        setG(spineSide(0.3), spineDl);
+      } else nerve([trunk, [trunk[0] + 10, trunk[1] + 60, side * 250], [trunk[0] + 20, trunk[1] + 160, side * 320], [trunk[0] + 25, trunk[1] + 300, side * 350]], 1.2, (f) => 3 * (1 - f * 0.5), (f) => 0.34 * (1 - f));
       const J = [l4.x - 50, l4.y + 90, side * 95];
       for (const lab of ['L2', 'L3', 'L4']) { const v = Tv(lab); nerve([[v.x + 5, v.y + 15, side * 55], J], 0.8, 2, 0.28); }
       nerve([J, [J[0] - 60, J[1] + 110, side * 118], [J[0] - 70, J[1] + 220, side * 125]], 1.1, 2.5, (f) => 0.3 * (1 - f));
@@ -1114,7 +1256,8 @@ class Anatomy3D {
       }
     }
     if (o.organs !== false && this.organs) this.buildOrganCloud(add, setG, rand, D);
-    if (o.nerves !== false) this.buildNerveCloud(add, setG, rand, D, o.ribs !== false);
+    if (o.arms !== false && this.arms) this.buildArmCloud(add, setG, rand, D);
+    if (o.nerves !== false) this.buildNerveCloud(add, setG, rand, D, o.ribs !== false, o.arms !== false);
     return { pos: new Float32Array(P), b: new Float32Array(B), off: new Float32Array(O), dl: new Float32Array(DLs), n: B.length };
   }
   addVertebra(v, add, rand, D, setG) {
@@ -1250,6 +1393,15 @@ function computeLayout3D(graph, A, s) {
     for (const [key, id] of graph.organIds) if (A.organMap.has(key) && id && id !== mainId && id !== heartId && nodes.has(id) && ![...organIds.values()].includes(id)) organIds.set(key, id);
   }
   const organSet = new Set(organIds.values());
+  const armIds = [[], []];
+  if (s.showArms !== false && s.armNotes !== false && A.arms && graph.armIds) {
+    const n = clamp(Math.round(s.armCount || 8), 0, A.arms[0].slots.length);
+    const taken = new Set([mainId, heartId, ...organSet]);
+    [graph.armIds.right, graph.armIds.left].forEach((list, k) => {
+      for (const id of list || []) { if (armIds[k].length >= n) break; if (nodes.has(id) && !taken.has(id)) { armIds[k].push(id); taken.add(id); } }
+    });
+  }
+  const armSet = new Set([...armIds[0], ...armIds[1]]);
   const name = (id) => (nodes.get(id).name || id).toLowerCase();
   const byName = (a, b) => (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0);
 
@@ -1268,6 +1420,7 @@ function computeLayout3D(graph, A, s) {
   spineSet.delete(mainId);
   if (heartId) spineSet.delete(heartId);
   for (const id of organSet) spineSet.delete(id);
+  for (const id of armSet) spineSet.delete(id);
 
   /* 2. BFS tree from the Main Note: depth = shell, branch span = region */
   const brainIds = ids.filter((i) => !spineSet.has(i));
@@ -1306,7 +1459,7 @@ function computeLayout3D(graph, A, s) {
 
   /* 3. 3D slots: shells by depth; within a shell, a Fibonacci sphere ordered front-to-back, so
         notes that share a branch (adjacent u) end up next to each other. */
-  const others = brainIds.filter((i) => i !== mainId && i !== heartId && !organSet.has(i)).sort((a, b) => depth.get(a) - depth.get(b) || uOf.get(a) - uOf.get(b));
+  const others = brainIds.filter((i) => i !== mainId && i !== heartId && !organSet.has(i) && !armSet.has(i)).sort((a, b) => depth.get(a) - depth.get(b) || uOf.get(a) - uOf.get(b));
   const N = others.length;
   const pts = [[A.C[0], A.C[1], 0]];
   const ptIds = [mainId];
@@ -1411,7 +1564,14 @@ function computeLayout3D(graph, A, s) {
     const O = A.organMap.get(key), c = O.C;
     pos.set(id, { x: c[0], y: c[1], z: c[2], zone: 'organ', organ: key, lobe: key, s: O.s, depth: depth.has(id) ? depth.get(id) : null });
   }
-  return { pos, brainIds, spineIds, maxDepth, heartId, organIds };
+  armIds.forEach((list, k) => {
+    const arm = A.arms[k];
+    list.forEach((id, i) => {
+      const sl = arm.slots[i];
+      pos.set(id, { x: sl.p[0], y: sl.p[1], z: sl.p[2], zone: 'arm', lobe: 'arm', side: arm.side, slot: i, bone: sl.bone, armUse: k === 0 ? 'opened' : 'changed', armOff: sl.off, armDl: sl.dl, s: A.vertebrae[9].s, depth: depth.has(id) ? depth.get(id) : null });
+    });
+  });
+  return { pos, brainIds, spineIds, maxDepth, heartId, organIds, armIds };
 }
 
 /* ------------------------------------------------------------------ renderer */
@@ -1560,8 +1720,8 @@ class HoloRenderer {
     this.veinRGB = parseColor(s.veinColor || DEFAULT_SETTINGS.veinColor);
     this.sprites.clear();
     this.buildLut();
-    const opts = { ribs: s.showRibs !== false, organs: s.showOrgans !== false, nerves: s.showNerves !== false };
-    const ck = [s.detail, opts.ribs, opts.organs, opts.nerves].join('|');
+    const opts = { ribs: s.showRibs !== false, organs: s.showOrgans !== false, nerves: s.showNerves !== false, arms: s.showArms !== false };
+    const ck = [s.detail, opts.ribs, opts.organs, opts.nerves, opts.arms].join('|');
     if (this.cloudKey !== ck) {
       this.cloud = this.A.buildCloud(s.detail, opts);
       this.cloudKey = ck;
@@ -1664,11 +1824,12 @@ class HoloRenderer {
       n.name = info.name;
       n.folder = info.folder;
       n.ctime = info.ctime;
+      n.mtime = info.mtime;
       n.tx = p.x; n.ty = p.y; n.tz = p.z;
       const xo = this.nodeExplode(p, id === graph.mainId);
       n.ox = xo.o[0]; n.oy = xo.o[1]; n.oz = xo.o[2]; n.dl = xo.dl;
       n.zone = p.zone; n.depth = p.depth; n.lobe = p.lobe; n.vertebra = p.vertebra; n.side = p.side; n.slot = p.slot;
-      n.organ = p.organ; n.rib = p.rib; n.ribNo = p.ribNo;
+      n.organ = p.organ; n.rib = p.rib; n.ribNo = p.ribNo; n.bone = p.bone; n.armUse = p.armUse;
       n.degree = (graph.adj.get(id) || new Set()).size;
       n.isMain = id === graph.mainId;
       if (n.birth) n.birth.route[n.birth.route.length - 1] = [p.x, p.y, p.z];
@@ -1706,6 +1867,7 @@ class HoloRenderer {
     const A = this.A;
     if (p.zone === 'heart') return { o: A.heart.off, dl: 0.3 };
     if (p.zone === 'organ') { const O = A.organMap.get(p.organ); return { o: O.off, dl: O.dl }; }
+    if (p.zone === 'arm') return { o: p.armOff, dl: p.armDl };
     if (p.zone === 'rib') { const rib = A.ribs[p.rib]; return { o: rib.off([p.x, p.y, p.z]), dl: rib.dl }; }
     if (p.zone === 'spine' || p.zone === 'nerve') {
       const v = A.vertebrae[p.vertebra], sh = A.spineShift(v.s);
@@ -1770,6 +1932,8 @@ class HoloRenderer {
     if (organs) this.el('div', 'brain-graph-legend-row', L).textContent = `${organs} in the organs`;
     this.el('div', 'brain-graph-legend-row', L).textContent = `${spine} on the spine · ${vert}/${V} vertebrae lit`;
     if (ribs) this.el('div', 'brain-graph-legend-row', L).textContent = `${ribs} on the ribs`;
+    const opened = live.filter((n) => n.zone === 'arm' && n.armUse === 'opened').length, changed = live.filter((n) => n.zone === 'arm' && n.armUse === 'changed').length;
+    if (opened + changed) this.el('div', 'brain-graph-legend-row', L).textContent = `${opened + changed} in the arms · ${opened} opened, ${changed} changed lately`;
     this.el('div', 'brain-graph-legend-row', L).textContent = `${this.edges.length} synapses (links)`;
     this.el('div', 'brain-graph-legend-stats', L).textContent = 'Drag to rotate · Shift/right-drag to pan · Scroll to zoom';
   }
@@ -1829,9 +1993,11 @@ class HoloRenderer {
     const legs = this.cloudOpts && this.cloudOpts.nerves ? 120 : 0;
     const top = -380 - 300 * ex, bottom = A.stemBottom[1] + A.spineLength + 30 + legs + ex * (A.exSpineBase + A.vertebrae.length * A.exGap);
     const e = ext(() => true);
-    const top2 = Math.min(top, e.y0 - 50), bottom2 = Math.max(bottom, e.y1 + 50);
+    const armLow = this.cloudOpts && this.cloudOpts.arms && A.armBottom ? A.armBottom + 120 + ex * (A.arms[0].shY + 300) : -Infinity;
+    const top2 = Math.min(top, e.y0 - 50), bottom2 = Math.max(bottom, e.y1 + 50, armLow);
     const halfH = (bottom2 - top2) / 2;
-    const halfW = Math.max(560 + 560 * ex + extraX * 0.5, e.r + 60);
+    const arms = this.cloudOpts && this.cloudOpts.arms && A.armReach ? A.armReach + 80 + 420 * ex : 0;
+    const halfW = Math.max(560 + 560 * ex + extraX * 0.5, e.r + 60, arms);
     const dist = Math.max(halfW / (0.46 * this.w), halfH / (0.44 * (this.h - 50))) * f;
     return { tx: 60, ty: (top2 + bottom2) / 2 + 20, tz: 0, dist };
   }
@@ -1958,6 +2124,7 @@ class HoloRenderer {
     if (n.zone === 'spine') where += ' · ' + this.A.vertebrae[n.vertebra].label;
     if (n.zone === 'nerve') where += ' · ' + this.A.vertebrae[n.vertebra].label + (n.side < 0 ? ' (right)' : ' (left)');
     if (n.zone === 'rib') where += ' · ' + (n.side < 0 ? 'right' : 'left') + ' rib ' + n.ribNo;
+    if (n.zone === 'arm') where = (n.side < 0 ? 'Right' : 'Left') + ' arm · ' + n.bone;
     line(where);
     if (n.isMain) line('Main Note: the core of the brain');
     else if (n.zone === 'heart') line('Heart Note: the second main note' + (n.depth != null ? ` · ${n.depth} synapse${n.depth === 1 ? '' : 's'} from the Main Note` : ''));
@@ -1966,6 +2133,7 @@ class HoloRenderer {
     else line('Not linked to the Main Note');
     const folder = !n.folder || n.folder === '/' ? 'vault root' : n.folder;
     line(`${n.degree} link${n.degree === 1 ? '' : 's'} · ${folder}`);
+    if (n.zone === 'arm') line(n.armUse === 'opened' ? 'You opened this note lately' : 'You changed this note on ' + new Date(n.mtime).toLocaleString());
     if (n.ctime) line('Created ' + new Date(n.ctime).toLocaleDateString());
     this.el('div', 'brain-graph-tt-hint', t).textContent = 'Click to open · right-click for more';
     t.classList.add('is-shown');
@@ -2693,6 +2861,10 @@ class HoloRenderer {
       const rib = A.ribs.find((r) => r.k === 8 && r.side > 0), p = rib.bone[Math.round(rib.bone.length * 0.55)];
       items.push(['RIBS', p[0] - 30, p[1] + 20, p[2] + 40, mul3(rib.off(p), this.exK(rib.dl))]);
     }
+    if (co.arms && A.arms) {
+      const notes = this.s.armNotes !== false;
+      for (const arm of A.arms) items.push([notes ? (arm.side < 0 ? 'RIGHT ARM · OPENED' : 'LEFT ARM · CHANGED') : 'ARM', arm.label[0], arm.label[1], arm.label[2], mul3(add3([0, arm.shY, 0], mul3(arm.out, 440)), this.exK(arm.dl0 + 0.1))]);
+    }
     for (const [t, x, y, z, o] of items) {
       const [sx, sy, d] = this.project(x + o[0], y + o[1], z + o[2]);
       const small = !['FRONTAL', 'PARIETAL', 'TEMPORAL', 'OCCIPITAL'].includes(t);
@@ -2927,7 +3099,12 @@ class BrainSettingTab extends obsidian.PluginSettingTab {
       const list = ORGANS.filter(([k]) => cur.has(k)).map(([k, nm]) => nm + ': ' + cur.get(k).replace(/\.md$/, '').split('/').pop()).join(' · ');
       toggle('Organs hold notes', 'After the Main Note and the heart, your most important notes (each linked to at least 2 smaller notes) go into the lungs, liver, stomach, kidneys and intestines, in that order. To choose, put "brain: liver" (or lungs, left lung, stomach, kidneys, intestines) in a note\'s frontmatter.' + (list ? ' Now: ' + list + '.' : ''), 'organNotes');
     }
-    toggle('Nervous system', 'Nerves to the heart, lungs and stomach, along the ribs, and out towards the arms and legs.', 'showNerves');
+    toggle('Arms', 'Collarbones, shoulder blades, arm bones and hands.', 'showArms');
+    if (s.showArms !== false) {
+      toggle('Arms hold notes', 'Right arm: the notes you opened lately. Left arm: the notes you changed lately. The newest sit in the hand, then the wrist, forearm and upper arm.', 'armNotes');
+      if (s.armNotes !== false) slider('Notes on each arm', 'How many recent notes each arm holds (up to 28).', 'armCount', 1, 28, 1);
+    }
+    toggle('Nervous system', 'Nerves to the heart, lungs and stomach, along the ribs, and down the arms towards the hands and legs.', 'showNerves');
 
     heading('Spine');
     new obsidian.Setting(containerEl).setName('What goes down the spine').setDesc('Everything else fills the brain.')
@@ -3033,6 +3210,7 @@ class CerebraPlugin extends obsidian.Plugin {
     this.registerEvent(this.app.metadataCache.on('changed', refresh));
     this.registerEvent(this.app.workspace.on('file-open', (file) => {
       for (const v of this.views()) v.renderer && v.renderer.setActive(file ? file.path : null);
+      if (this.settings.showArms !== false && this.settings.armNotes !== false) refresh(); // the right arm holds recently opened notes
     }));
     this.registerEvent(this.app.workspace.on('css-change', () => { if (this.settings.tint === 'accent') this.applyToViews(); }));
   }
@@ -3159,7 +3337,14 @@ class CerebraPlugin extends obsidian.Plugin {
     }
     const mainId = this.resolveMainPath(nodes, adj);
     const heartId = this.resolveHeartPath(nodes, adj, mainId);
-    return { nodes, adj, mainId, heartId, organIds: this.resolveOrganPaths(nodes, adj, mainId, heartId) };
+    const organIds = this.resolveOrganPaths(nodes, adj, mainId, heartId);
+    const s = this.settings;
+    let armIds = null;
+    if (s.showArms !== false && s.armNotes !== false) {
+      const recent = typeof this.app.workspace.getLastOpenFiles === 'function' ? this.app.workspace.getLastOpenFiles() : [];
+      armIds = pickArms(nodes, recent, [mainId, heartId, ...organIds.values()], clamp(Math.round(s.armCount || 8), 1, 28));
+    }
+    return { nodes, adj, mainId, heartId, organIds, armIds };
   }
 }
 
@@ -3171,4 +3356,5 @@ module.exports.Anatomy3D = Anatomy3D;
 module.exports.computeLayout3D = computeLayout3D;
 module.exports.pickHeart = pickHeart;
 module.exports.pickOrgans = pickOrgans;
+module.exports.pickArms = pickArms;
 module.exports.DEFAULT_SETTINGS = DEFAULT_SETTINGS;
