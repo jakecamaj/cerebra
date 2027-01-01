@@ -177,6 +177,9 @@ function cssVar(name, fallback) {
 }
 function tintRGB(name) {
   if (name === 'silver') return [205, 222, 255];
+  if (name === 'blue') return [90, 170, 255];
+  if (name === 'green') return [110, 255, 140];
+  if (name === 'amber') return [255, 180, 80];
   if (name === 'accent') {
     const [r, g, b] = parseColor(cssVar('--interactive-accent', '#a0a0ff'));
     // keep it light: blend the accent towards white
@@ -3146,8 +3149,8 @@ class BrainSettingTab extends obsidian.PluginSettingTab {
     const heading = (t) => new obsidian.Setting(containerEl).setName(t).setHeading();
     const slider = (name, desc, key, min, max, step) => new obsidian.Setting(containerEl).setName(name).setDesc(desc || '')
       .addSlider((sl) => sl.setLimits(min, max, step).setValue(s[key]).setDynamicTooltip().onChange(async (v) => { s[key] = v; await save(); }));
-    const toggle = (name, desc, key) => new obsidian.Setting(containerEl).setName(name).setDesc(desc || '')
-      .addToggle((t) => t.setValue(s[key]).onChange(async (v) => { s[key] = v; await save(); }));
+    const toggle = (name, desc, key, redraw) => new obsidian.Setting(containerEl).setName(name).setDesc(desc || '')
+      .addToggle((t) => t.setValue(s[key]).onChange(async (v) => { s[key] = v; await save(); if (redraw) this.display(); }));
 
     heading('Name');
     new obsidian.Setting(containerEl)
@@ -3172,7 +3175,7 @@ class BrainSettingTab extends obsidian.PluginSettingTab {
       });
 
     heading('Heart');
-    toggle('Show the heart', 'A coloured, beating heart in front of the spine that holds your second main note, with the aorta running down the spine and arteries up to the brain.', 'showHeart');
+    toggle('Show the heart', 'A coloured, beating heart in front of the spine that holds your second main note, with the aorta running down the spine and arteries up to the brain.', 'showHeart', true);
     if (s.showHeart !== false) {
       new obsidian.Setting(containerEl)
         .setName('Heart Note')
@@ -3198,15 +3201,15 @@ class BrainSettingTab extends obsidian.PluginSettingTab {
 
     heading('Body');
     toggle('Rib cage', '12 pairs of ribs and the sternum. Once all 26 vertebrae have a note, new spine notes fill the ribs (68 spots), then the nerves.', 'showRibs');
-    toggle('Organs', 'Lungs, liver, stomach, kidneys and intestines, in white like the brain.', 'showOrgans');
+    toggle('Organs', 'Lungs, liver, stomach, kidneys and intestines, in white like the brain.', 'showOrgans', true);
     if (s.showOrgans !== false) {
       const cur = p.collectGraph().organIds;
       const list = ORGANS.filter(([k]) => cur.has(k)).map(([k, nm]) => nm + ': ' + cur.get(k).replace(/\.md$/, '').split('/').pop()).join(' · ');
       toggle('Organs hold notes', 'After the Main Note and the heart, your most important notes (each linked to at least 2 smaller notes) go into the lungs, liver, stomach, kidneys and intestines, in that order. To choose, put "brain: liver" (or lungs, left lung, stomach, kidneys, intestines) in a note\'s frontmatter.' + (list ? ' Now: ' + list + '.' : ''), 'organNotes');
     }
-    toggle('Arms', 'Collarbones, shoulder blades, arm bones and hands.', 'showArms');
+    toggle('Arms', 'Collarbones, shoulder blades, arm bones and hands.', 'showArms', true);
     if (s.showArms !== false) {
-      toggle('Arms hold notes', 'Right arm: the notes you opened lately. Left arm: the notes you changed lately. The newest sit in the hand, then the wrist, forearm and upper arm.', 'armNotes');
+      toggle('Arms hold notes', 'Right arm: the notes you opened lately. Left arm: the notes you changed lately. The newest sit in the hand, then the wrist, forearm and upper arm.', 'armNotes', true);
       if (s.armNotes !== false) slider('Notes on each arm', 'How many recent notes each arm holds (up to 28).', 'armCount', 1, 28, 1);
     }
     toggle('Pelvis and legs', 'Hip bones, thigh bones, kneecaps, shin bones and feet.', 'showLegs');
@@ -3225,9 +3228,9 @@ class BrainSettingTab extends obsidian.PluginSettingTab {
       .addDropdown((d) => d.addOptions({ created: 'Date created', modified: 'Date modified', name: 'Name' }).setValue(s.spineOrder).onChange(async (v) => { s.spineOrder = v; await save(); }));
 
     heading('Hologram');
-    new obsidian.Setting(containerEl).setName('Colour').addDropdown((d) => d.addOptions({ white: 'White / grey', silver: 'Cool silver', accent: 'My Obsidian accent colour' })
+    new obsidian.Setting(containerEl).setName('Colour').addDropdown((d) => d.addOptions({ white: 'White / grey', silver: 'Cool silver', blue: 'Blue', green: 'Night-vision green', amber: 'Amber', accent: 'My Obsidian accent colour' })
       .setValue(s.tint).onChange(async (v) => { s.tint = v; await save(); }));
-    slider('Detail', 'How many points make up the hologram (about 250,000 at 1 with every body part on). Lower it if the view feels slow.', 'detail', 0.3, 2.5, 0.1);
+    slider('Detail', 'How many points make up the hologram (about 358,000 at 1 with every body part on). Lower it if the view feels slow.', 'detail', 0.3, 2.5, 0.1);
     slider('Brightness', '', 'brightness', 0.3, 2.5, 0.05);
     slider('Glow', '', 'glow', 0, 2, 0.05);
     toggle('Auto-rotate', 'Slowly turns the brain when you are not touching it.', 'autoRotate');

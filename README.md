@@ -92,7 +92,7 @@ Open **Settings → Community plugins → Browse**, search for **Cerebra**, inst
   - which notes go down the spine: notes not linked to the main note, your newest notes, notes in chosen folders, or none
   - spine order: created, modified or name
 - **Hologram:**
-  - colour: white, cool silver or your accent colour
+  - colour: white, cool silver, blue, night-vision green, amber or your accent colour
   - detail, i.e. how many points (lower it on slower devices)
   - brightness, glow, auto-rotate and rotation speed, scan line
   - note labels, note size, region and vertebra labels
